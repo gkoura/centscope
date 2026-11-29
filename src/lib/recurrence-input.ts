@@ -7,6 +7,7 @@ export type RepeatInput = {
     occurrenceStatus: "PENDING"
 }
 export type EditScope = "ONLY" | "FUTURE" | "ALL"
+export type RepeatEnding = Pick<RepeatInput, "endsOn" | "endAfter">
 export function validDate(value: string): boolean {
     const date = new Date(`${value}T00:00:00.000Z`)
     return (
@@ -16,7 +17,32 @@ export function validDate(value: string): boolean {
         date.toISOString().slice(0, 10) === value
     )
 }
-export function validRepeat(value: RepeatInput, start: string): boolean {
+export function validRepeatEnding(value: RepeatEnding): boolean {
+    return (
+        (value.endsOn === null || validDate(value.endsOn)) &&
+        (value.endAfter === null ||
+            (Number.isInteger(value.endAfter) &&
+                value.endAfter >= 1 &&
+                value.endAfter <= 10000)) &&
+        !(value.endsOn && value.endAfter !== null)
+    )
+}
+
+export function readRepeatEnding(form: FormData): RepeatEnding {
+    const end = String(form.get("repeatEnd") ?? "").trim()
+    return {
+        endsOn:
+            end === "date"
+                ? String(form.get("repeatEndsOn") ?? "").trim()
+                : end === "never" || end === "count"
+                  ? null
+                  : "",
+        endAfter: end === "count" ? Number(form.get("repeatEndAfter")) : null,
+    }
+}
+
+// Existing schedules are finally validated against their server-owned original start.
+export function validRepeat(value: RepeatInput, start: string | null): boolean {
     try {
         new Intl.DateTimeFormat("en", { timeZone: value.timezone }).format()
     } catch {
@@ -28,19 +54,21 @@ export function validRepeat(value: RepeatInput, start: string): boolean {
         value.interval >= 1 &&
         value.interval <= 120 &&
         value.occurrenceStatus === "PENDING" &&
-        (value.endsOn === null ||
-            (validDate(value.endsOn) && value.endsOn >= start)) &&
+        validRepeatEnding(value) &&
+        (value.endsOn === null || !start || value.endsOn >= start) &&
         (value.endAfter === null ||
             (Number.isInteger(value.endAfter) &&
                 value.endAfter >= 1 &&
                 value.endAfter <= 10000 &&
-                scheduleDate(
-                    start,
-                    value.frequency,
-                    value.interval,
-                    value.endAfter - 1
-                ) !== null)) &&
+                (!start ||
+                    scheduleDate(
+                        start,
+                        value.frequency,
+                        value.interval,
+                        value.endAfter - 1
+                    ) !== null))) &&
         (!value.endsOn ||
+            !start ||
             firstIndexAfter(start, value, value.endsOn) <= 10000) &&
         !(value.endsOn && value.endAfter !== null)
     )
@@ -48,18 +76,11 @@ export function validRepeat(value: RepeatInput, start: string): boolean {
 export function readRepeat(form: FormData): RepeatInput | null {
     if (form.get("repeatEnabled") !== "on") return null
     const get = (key: string) => String(form.get(key) ?? "").trim()
-    const end = get("repeatEnd")
     return {
         frequency: get("repeatFrequency") as RepeatInput["frequency"],
         interval: Number(get("repeatInterval")),
         timezone: get("repeatTimezone"),
-        endsOn:
-            end === "date"
-                ? get("repeatEndsOn")
-                : end === "never" || end === "count"
-                  ? null
-                  : "",
-        endAfter: end === "count" ? Number(get("repeatEndAfter")) : null,
+        ...readRepeatEnding(form),
         occurrenceStatus: "PENDING",
     }
 }

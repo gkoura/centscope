@@ -133,3 +133,59 @@ test("delete references require bounded account/transaction IDs and a positive v
         assert.equal(validateTransactionReference(malformed), null)
     }
 })
+
+test("an existing occurrence can edit only the series ending, including an ending before its own date", () => {
+    const result = validateTransactionInput(
+        form({
+            date: "2027-11-03",
+            editScope: "ONLY",
+            expectedRuleVersion: "4",
+            repeatEndingEnabled: "on",
+            repeatEnd: "date",
+            repeatEndsOn: "2026-12-31",
+        })
+    )
+    assert.deepEqual(result.data?.repeatEnding, {
+        endsOn: "2026-12-31",
+        endAfter: null,
+    })
+    assert.equal(result.data?.repeat, undefined)
+    assert.equal(result.data?.expectedRuleVersion, 4)
+    for (const extra of [
+        { repeatEndsOn: "" },
+        { repeatEndsOn: "2026-02-30" },
+        { expectedRuleVersion: "" },
+        { expectedRuleVersion: "0" },
+    ]) {
+        assert.ok(
+            validateTransactionInput(
+                form({
+                    editScope: "ONLY",
+                    expectedRuleVersion: "4",
+                    repeatEndingEnabled: "on",
+                    repeatEnd: "date",
+                    repeatEndsOn: "2026-12-31",
+                    ...extra,
+                })
+            ).errors
+        )
+    }
+})
+
+test("series schedule form validation defers the original start boundary to the server", () => {
+    const result = validateTransactionInput(
+        form({
+            date: "2027-11-03",
+            editScope: "ALL",
+            expectedRuleVersion: "4",
+            seriesConfirmed: "yes",
+            repeatEnabled: "on",
+            repeatFrequency: "YEARLY",
+            repeatInterval: "1",
+            repeatTimezone: "UTC",
+            repeatEnd: "date",
+            repeatEndsOn: "2026-12-31",
+        })
+    )
+    assert.equal(result.data?.repeat.endsOn, "2026-12-31")
+})

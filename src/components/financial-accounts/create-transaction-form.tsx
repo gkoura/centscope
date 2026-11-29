@@ -668,21 +668,41 @@ export function CreateTransactionForm({
                         state.errors?.financialAccountId}
                 </FieldError>
             ) : null}
-            <Button
-                type="submit"
-                className="h-11"
-                disabled={pending || !values.categoryId}
-            >
-                {pending
-                    ? "Saving…"
-                    : editing
-                      ? "Save changes"
-                      : initialValues
-                        ? "Create copy"
-                        : values.type === "EXPENSE"
-                          ? "Add expense"
-                          : "Add income"}
-            </Button>
+            <div className="flex gap-2">
+                {editing && (
+                    <Button
+                        variant="outline"
+                        className="h-11 flex-1"
+                        disabled={pending}
+                        nativeButton={false}
+                        render={
+                            <Link
+                                href={
+                                    returnTo ??
+                                    `/dashboard/accounts/${financialAccountId}/transactions`
+                                }
+                            />
+                        }
+                    >
+                        Cancel
+                    </Button>
+                )}
+                <Button
+                    type="submit"
+                    className="h-11 flex-1"
+                    disabled={pending || !values.categoryId}
+                >
+                    {pending
+                        ? "Saving…"
+                        : editing
+                          ? "Save changes"
+                          : initialValues
+                            ? "Create copy"
+                            : values.type === "EXPENSE"
+                              ? "Add expense"
+                              : "Add income"}
+                </Button>
+            </div>
         </form>
     )
 }

@@ -1,7 +1,10 @@
 import {
     readRepeat,
+    readRepeatEnding,
     validRepeat,
+    validRepeatEnding,
     type RepeatInput,
+    type RepeatEnding,
     type EditScope,
 } from "./recurrence-input.ts"
 import { normalizeDecimalInput } from "./decimal-input.ts"
@@ -18,6 +21,7 @@ export type TransferInput = {
     status: "POSTED" | "PENDING"
     requestId: string
     repeat?: RepeatInput | null
+    repeatEnding?: RepeatEnding
     editScope: EditScope
     expectedRuleVersion?: number
 }
@@ -82,8 +86,17 @@ export function validateTransferInput(form: FormData): {
     )
         errors.requestId = "Reload this form."
     const repeat = readRepeat(form)
-    if (repeat && !validRepeat(repeat, date))
+    if (
+        repeat &&
+        !validRepeat(repeat, form.has("expectedRuleVersion") ? null : date)
+    )
         errors.repeat = "Choose a valid repeat schedule."
+    const repeatEnding =
+        form.get("repeatEndingEnabled") === "on"
+            ? readRepeatEnding(form)
+            : undefined
+    if (repeatEnding && !validRepeatEnding(repeatEnding))
+        errors.repeat = "Choose a valid repeat ending."
     if (!["ONLY", "FUTURE", "ALL"].includes(scope))
         errors.editScope = "Choose which occurrences to edit."
     const expectedRuleVersion = Number(text("expectedRuleVersion"))
@@ -94,6 +107,11 @@ export function validateTransferInput(form: FormData): {
             expectedRuleVersion < 1)
     )
         errors.editScope = "Confirm this series edit, or reload if it changed."
+    if (
+        repeatEnding &&
+        (!Number.isSafeInteger(expectedRuleVersion) || expectedRuleVersion < 1)
+    )
+        errors.editScope = "Reload this series before editing its ending."
     if (Object.keys(errors).length) return { errors }
     return {
         data: {
@@ -109,6 +127,7 @@ export function validateTransferInput(form: FormData): {
             requestId: text("requestId"),
             editScope: scope as EditScope,
             ...(repeat ? { repeat } : {}),
+            ...(repeatEnding ? { repeatEnding, expectedRuleVersion } : {}),
             ...(scope !== "ONLY" ? { expectedRuleVersion } : {}),
         },
     }

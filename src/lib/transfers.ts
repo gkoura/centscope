@@ -9,8 +9,13 @@ import { createHash } from "node:crypto"
 import { Prisma } from "@/generated/prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireVerifiedSession } from "@/lib/auth/session"
-import { generateRule } from "@/lib/recurrence-engine"
-import { nextSlot, firstIndexAfter } from "@/lib/recurrence-input"
+import {
+    generateRule,
+    updateRuleSchedule,
+    ruleInput,
+    repeatEndingChanged,
+} from "@/lib/recurrence-engine"
+import { nextSlot, validRepeat } from "@/lib/recurrence-input"
 import type { TransferInput } from "@/lib/transfer-input"
 import type { DeleteScope } from "@/lib/transaction-deletion-input"
 import { deleteRecurringSelection } from "@/lib/recurring-deletion"
@@ -182,6 +187,8 @@ export async function listOwnedTransferWallets(financialAccountId: string) {
     })
 }
 export async function createOwnedTransfer(input: TransferInput) {
+    if (input.repeat && !validRepeat(input.repeat, input.date))
+        throw new TransferError("Choose a valid repeat schedule.")
     const { user } = await requireVerifiedSession()
     const allocations = await prisma.accountWallet.findMany({
         where: { id: { in: [input.sourceId, input.destinationId] } },
@@ -397,6 +404,7 @@ export async function getOwnedEditableTransfer(context: string, id: string) {
                     ? {
                           ruleId: rule.id,
                           ruleVersion: rule.version,
+                          startsOn: rule.startsAt.toISOString().slice(0, 10),
                           scheduledFor: anchor
                               .occurrence!.scheduledFor.toISOString()
                               .slice(0, 10),
@@ -448,6 +456,28 @@ export async function updateOwnedTransfer(
             )
                 throw new TransferError(
                     "Series edits preserve occurrence dates. Choose Only to change its date."
+                )
+            if (
+                input.repeatEnding &&
+                (!rule || rule.version !== input.expectedRuleVersion)
+            )
+                throw new TransferError(
+                    "This repeat series changed. Reload before editing its ending."
+                )
+            const settings = rule
+                ? input.editScope === "ONLY"
+                    ? { ...ruleInput(rule), ...(input.repeatEnding ?? {}) }
+                    : input.repeat!
+                : null
+            if (
+                settings &&
+                !validRepeat(
+                    settings,
+                    rule!.startsAt.toISOString().slice(0, 10)
+                )
+            )
+                throw new TransferError(
+                    "Choose a valid repeat schedule from the series’ original start date."
                 )
             const endpoints = await transferEndpoints(
                 tx,
@@ -544,55 +574,36 @@ export async function updateOwnedTransfer(
                     })),
                 })
             if (rule) {
-                if (input.editScope === "ONLY")
+                if (
+                    input.editScope === "ONLY" &&
+                    !repeatEndingChanged(ruleInput(rule), settings!)
+                )
                     await tx.recurrenceRule.update({
                         where: { id: rule.id },
                         data: { version: { increment: 1 } },
                     })
-                else {
-                    const latest = await tx.recurrenceOccurrence.findFirst({
-                            where: { ruleId: rule.id },
-                            orderBy: { scheduledFor: "desc" },
-                        }),
-                        anchorDate = rule.startsAt.toISOString().slice(0, 10),
-                        nextIndex = firstIndexAfter(
-                            anchorDate,
-                            input.repeat!,
-                            latest!.scheduledFor.toISOString().slice(0, 10)
-                        ),
-                        next = nextSlot(anchorDate, input.repeat!, nextIndex)
-                    await tx.recurrenceRule.update({
-                        where: { id: rule.id },
-                        data: {
-                            name: input.name,
-                            notes: input.notes,
-                            sourceId: input.sourceId,
-                            destinationId: input.destinationId,
-                            amount: input.amount,
-                            destinationAmount: endpoints.received,
-                            frequency: input.repeat!.frequency,
-                            interval: input.repeat!.interval,
-                            timezone: input.repeat!.timezone,
-                            endsAt: input.repeat!.endsOn
-                                ? new Date(`${input.repeat!.endsOn}T00:00:00Z`)
-                                : null,
-                            endAfter: input.repeat!.endAfter,
-                            nextIndex,
-                            nextOccurrenceAt: rule.stoppedAt
-                                ? null
-                                : next
-                                  ? new Date(`${next}T00:00:00Z`)
-                                  : null,
-                            version: { increment: 1 },
-                        },
-                    })
-                    await generateRule(
+                else
+                    await updateRuleSchedule(
                         tx,
-                        rule.id,
-                        user.id,
-                        input.contextAccountId
+                        rule,
+                        settings!,
+                        {
+                            accountId: input.contextAccountId,
+                            userId: user.id,
+                            ownerId,
+                            transactionId: id,
+                        },
+                        input.editScope === "ONLY"
+                            ? {}
+                            : {
+                                  name: input.name,
+                                  notes: input.notes,
+                                  sourceId: input.sourceId,
+                                  destinationId: input.destinationId,
+                                  amount: input.amount,
+                                  destinationAmount: endpoints.received,
+                              }
                     )
-                }
             } else if (input.repeat) {
                 const next = nextSlot(input.date, input.repeat, 1)
                 const created = await tx.recurrenceRule.create({

@@ -16,6 +16,7 @@ export type RecurrenceEditing = RepeatInput & {
     ruleId: string
     ruleVersion: number
     scheduledFor: string
+    startsOn: string
     totalCount?: number
     futureCount?: number
 }
@@ -170,79 +171,101 @@ export function RecurrenceFields({
                     </FieldLabel>
                     <FieldHelp label="Repeat">
                         {initial
-                            ? "Manage pause, skip, or stop from Recurring transactions. Select a series scope above to edit its schedule."
+                            ? "Edit the ending from any occurrence. Frequency and timezone follow the series scope. Manage pause, skip, or stop from Recurring transactions."
                             : "Create future payments upfront as Pending. They never post automatically. Fixed schedules create all copies; open-ended schedules keep the next 12 months ready. The original transaction uses the date and status you select."}
                     </FieldHelp>
                 </div>
             </Field>
             {enabled && (
-                <fieldset disabled={locked} className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4">
+                    {initial && (
+                        <>
+                            <input
+                                type="hidden"
+                                name="repeatEndingEnabled"
+                                value="on"
+                            />
+                            <p className="text-sm text-muted-foreground">
+                                {initial.scheduledFor === initial.startsOn
+                                    ? "First occurrence · "
+                                    : ""}
+                                Series starts on {initial.startsOn}.
+                            </p>
+                        </>
+                    )}
                     {initial && (scope === "ALL" || scope === "FUTURE") && (
                         <input type="hidden" name="repeatEnabled" value="on" />
                     )}
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <fieldset
+                        disabled={locked}
+                        className="flex min-w-0 flex-col gap-4"
+                    >
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field>
+                                <FieldLabel htmlFor="repeat-frequency">
+                                    Frequency
+                                </FieldLabel>
+                                <NativeSelect
+                                    id="repeat-frequency"
+                                    name="repeatFrequency"
+                                    value={frequency}
+                                    onChange={(event) =>
+                                        setFrequency(
+                                            event.target
+                                                .value as RepeatInput["frequency"]
+                                        )
+                                    }
+                                    className="w-full [&>select]:h-11"
+                                >
+                                    <option value="DAILY">Daily</option>
+                                    <option value="WEEKLY">Weekly</option>
+                                    <option value="MONTHLY">Monthly</option>
+                                    <option value="YEARLY">Yearly</option>
+                                </NativeSelect>
+                            </Field>
+                            <Field>
+                                <FieldLabel htmlFor="repeat-interval">
+                                    Every how many periods?
+                                </FieldLabel>
+                                <Input
+                                    id="repeat-interval"
+                                    name="repeatInterval"
+                                    type="number"
+                                    min={1}
+                                    max={120}
+                                    step={1}
+                                    required
+                                    value={interval}
+                                    onChange={(event) =>
+                                        setInterval(event.target.value)
+                                    }
+                                />
+                            </Field>
+                        </div>
                         <Field>
-                            <FieldLabel htmlFor="repeat-frequency">
-                                Frequency
-                            </FieldLabel>
-                            <NativeSelect
-                                id="repeat-frequency"
-                                name="repeatFrequency"
-                                value={frequency}
-                                onChange={(event) =>
-                                    setFrequency(
-                                        event.target
-                                            .value as RepeatInput["frequency"]
-                                    )
-                                }
-                                className="w-full [&>select]:h-11"
+                            <FieldLabelWithHelp
+                                htmlFor="repeat-timezone"
+                                label="Schedule timezone"
                             >
-                                <option value="DAILY">Daily</option>
-                                <option value="WEEKLY">Weekly</option>
-                                <option value="MONTHLY">Monthly</option>
-                                <option value="YEARLY">Yearly</option>
-                            </NativeSelect>
-                        </Field>
-                        <Field>
-                            <FieldLabel htmlFor="repeat-interval">
-                                Every how many periods?
-                            </FieldLabel>
+                                Calendar dates are checked in this timezone.
+                                Payments have no time of day.
+                            </FieldLabelWithHelp>
                             <Input
-                                id="repeat-interval"
-                                name="repeatInterval"
-                                type="number"
-                                min={1}
-                                max={120}
-                                step={1}
+                                id="repeat-timezone"
+                                name="repeatTimezone"
+                                value={timezone}
+                                maxLength={100}
                                 required
-                                value={interval}
                                 onChange={(event) =>
-                                    setInterval(event.target.value)
+                                    setTimezone(event.target.value)
                                 }
                             />
                         </Field>
-                    </div>
+                    </fieldset>
                     <Field>
-                        <FieldLabelWithHelp
-                            htmlFor="repeat-timezone"
-                            label="Schedule timezone"
-                        >
-                            Calendar dates are checked in this timezone.
-                            Payments have no time of day.
-                        </FieldLabelWithHelp>
-                        <Input
-                            id="repeat-timezone"
-                            name="repeatTimezone"
-                            value={timezone}
-                            maxLength={100}
-                            required
-                            onChange={(event) =>
-                                setTimezone(event.target.value)
-                            }
-                        />
-                    </Field>
-                    <Field>
-                        <FieldLabel htmlFor="repeat-end">End</FieldLabel>
+                        <FieldLabel htmlFor="repeat-end">
+                            {initial ? "Series ending" : "End"}
+                        </FieldLabel>
                         <NativeSelect
                             id="repeat-end"
                             name="repeatEnd"
@@ -267,7 +290,7 @@ export function RecurrenceFields({
                                 name="repeatEndsOn"
                                 value={endsOn}
                                 required
-                                min={initial ? undefined : date}
+                                min={initial?.startsOn ?? date}
                                 onChange={setEndsOn}
                             />
                         </Field>
@@ -297,14 +320,14 @@ export function RecurrenceFields({
                     )}
                     <p className="text-sm text-muted-foreground">
                         {initial
-                            ? "Schedule changes apply only to ungenerated dates, anchored to the series’ original start date."
+                            ? "The ending applies to the whole series, whichever occurrence you edit. Pending copies after the ending are removed; Posted payments stay. Extending the ending prepares additional Pending copies. Frequency changes affect only ungenerated dates."
                             : next
                               ? `Next pending copy: ${next}.`
                               : "No further payments with this ending."}{" "}
                         Month-end and leap-day schedules clamp to the last valid
                         day without drifting.
                     </p>
-                </fieldset>
+                </div>
             )}
             {error && <FieldError role="alert">{error}</FieldError>}
         </div>

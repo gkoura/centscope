@@ -106,3 +106,32 @@ test("history filters accept Transfers without relaxing existing case-sensitive 
     assert.equal(parseTransactionFilters({ type: "TRANSFER" }).type, "TRANSFER")
     assert.equal(parseTransactionFilters({ type: "transfer" }).type, undefined)
 })
+
+test("recurring transfers submit a versioned ending from an individual later occurrence", () => {
+    const result = validateTransferInput(
+        form({
+            date: "2027-11-04",
+            editScope: "ONLY",
+            expectedRuleVersion: "3",
+            repeatEndingEnabled: "on",
+            repeatEnd: "date",
+            repeatEndsOn: "2026-12-31",
+        })
+    )
+    assert.deepEqual(result.data?.repeatEnding, {
+        endsOn: "2026-12-31",
+        endAfter: null,
+    })
+    assert.equal(result.data?.repeat, undefined)
+    assert.equal(result.data?.expectedRuleVersion, 3)
+    assert.ok(
+        validateTransferInput(
+            form({
+                editScope: "ONLY",
+                expectedRuleVersion: "0",
+                repeatEndingEnabled: "on",
+                repeatEnd: "never",
+            })
+        ).errors?.editScope
+    )
+})

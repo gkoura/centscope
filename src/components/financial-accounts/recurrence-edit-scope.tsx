@@ -31,7 +31,8 @@ export function RecurrenceEditScope({
             </FieldLegend>
             <FieldDescription id="edit-scope-description">
                 Choose which recurring transactions to update. Only the details
-                you change will be applied, including spread settings.
+                you change will be applied, including spread settings. The
+                repeat ending always applies to the whole series.
             </FieldDescription>
             <RadioGroup
                 name="editScope"

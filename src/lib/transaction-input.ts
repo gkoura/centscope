@@ -1,7 +1,10 @@
 import {
     readRepeat,
+    readRepeatEnding,
     validRepeat,
+    validRepeatEnding,
     type RepeatInput,
+    type RepeatEnding,
     type EditScope,
 } from "./recurrence-input.ts"
 import { validSpread, type ExpenseSpread } from "./expense-spread.ts"
@@ -22,6 +25,7 @@ export type TransactionInput = {
     date: string
     status: "POSTED" | "PENDING"
     repeat?: RepeatInput | null
+    repeatEnding?: RepeatEnding
     editScope?: EditScope
     expectedRuleVersion?: number
     spread?: ExpenseSpread | null
@@ -116,8 +120,20 @@ export function validateTransactionInput(
                 "Choose a valid start month and 2–120 months ending before year 10000."
     }
     const repeat = readRepeat(form)
-    if (repeat && !validRepeat(repeat, values.date))
+    if (
+        repeat &&
+        !validRepeat(
+            repeat,
+            form.has("expectedRuleVersion") ? null : values.date
+        )
+    )
         errors.repeat = "Choose a valid repeat schedule, timezone, and ending."
+    const repeatEnding =
+        form.get("repeatEndingEnabled") === "on"
+            ? readRepeatEnding(form)
+            : undefined
+    if (repeatEnding && !validRepeatEnding(repeatEnding))
+        errors.repeat = "Choose a valid repeat ending."
     const selectedScope = text(form, "editScope")
     const scope = selectedScope || "ONLY"
     if (
@@ -132,7 +148,7 @@ export function validateTransactionInput(
             "Confirm the effect on existing occurrences before saving."
     const expectedRuleVersion = Number(text(form, "expectedRuleVersion"))
     if (
-        scope !== "ONLY" &&
+        (scope !== "ONLY" || repeatEnding) &&
         (!Number.isSafeInteger(expectedRuleVersion) || expectedRuleVersion < 1)
     )
         errors.editScope = "Reload this series before editing."
@@ -146,6 +162,7 @@ export function validateTransactionInput(
                 ? { applySpreadToSeries: true }
                 : {}),
             ...(repeat ? { repeat } : {}),
+            ...(repeatEnding ? { repeatEnding, expectedRuleVersion } : {}),
             ...(selectedScope
                 ? {
                       editScope: scope as EditScope,

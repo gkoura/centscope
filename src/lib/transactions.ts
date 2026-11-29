@@ -18,7 +18,13 @@ import {
 import type { TransactionInput } from "@/lib/transaction-input"
 import { validSpread } from "@/lib/expense-spread"
 
-import { createRuleForTransaction, updateSeries } from "@/lib/recurrence-engine"
+import {
+    createRuleForTransaction,
+    updateSeries,
+    updateRuleSchedule,
+    ruleInput,
+    repeatEndingChanged,
+} from "@/lib/recurrence-engine"
 import { validRepeat } from "@/lib/recurrence-input"
 
 import { deleteRecurringSelection } from "@/lib/recurring-deletion"
@@ -714,6 +720,9 @@ export async function getOwnedEditableTransaction(
                   futureCount,
                   ruleId: row.occurrence.ruleId,
                   ruleVersion: row.occurrence.rule.version,
+                  startsOn: row.occurrence.rule.startsAt
+                      .toISOString()
+                      .slice(0, 10),
                   scheduledFor: row.occurrence.scheduledFor
                       .toISOString()
                       .slice(0, 10),
@@ -761,10 +770,6 @@ export async function updateOwnedTransaction(
                 user.id
             )
             if (input.editScope && input.editScope !== "ONLY") {
-                if (input.repeat && !validRepeat(input.repeat, input.date))
-                    throw new TransactionWriteError(
-                        "Choose a valid repeat schedule."
-                    )
                 await updateSeries(
                     tx,
                     input,
@@ -785,7 +790,7 @@ export async function updateOwnedTransaction(
                 },
                 include: {
                     expenseSpread: true,
-                    occurrence: true,
+                    occurrence: { include: { rule: true } },
                     entries: {
                         include: {
                             accountWallet: { include: { wallet: true } },
@@ -812,6 +817,27 @@ export async function updateOwnedTransaction(
             if (previous.occurrence && !input.editScope)
                 throw new TransactionWriteError(
                     "Choose whether to update this occurrence, this and future occurrences, or all occurrences."
+                )
+            const rule = previous.occurrence?.rule
+            if (
+                input.repeatEnding &&
+                (!rule || rule.version !== input.expectedRuleVersion)
+            )
+                throw new TransactionWriteError(
+                    "This repeat series changed. Reload before editing its ending."
+                )
+            const settings = rule
+                ? { ...ruleInput(rule), ...(input.repeatEnding ?? {}) }
+                : null
+            if (
+                settings &&
+                !validRepeat(
+                    settings,
+                    rule!.startsAt.toISOString().slice(0, 10)
+                )
+            )
+                throw new TransactionWriteError(
+                    "Choose a valid repeat ending from the series’ original start date."
                 )
             // Serialize wallet ownership/currency checks with competing wallet changes.
             await tx.$queryRaw`
@@ -884,11 +910,6 @@ export async function updateOwnedTransaction(
             const occurrence = await tx.recurrenceOccurrence.findUnique({
                 where: { transactionId },
             })
-            if (occurrence)
-                await tx.recurrenceRule.update({
-                    where: { id: occurrence.ruleId },
-                    data: { version: { increment: 1 } },
-                })
             if (!occurrence && input.repeat) {
                 if (!validRepeat(input.repeat, input.date))
                     throw new TransactionWriteError(
@@ -970,6 +991,20 @@ export async function updateOwnedTransaction(
                     },
                 },
             })
+            if (occurrence && rule) {
+                if (repeatEndingChanged(ruleInput(rule), settings!))
+                    await updateRuleSchedule(tx, rule, settings!, {
+                        accountId: input.financialAccountId,
+                        userId: user.id,
+                        ownerId: walletOwnerId,
+                        transactionId,
+                    })
+                else
+                    await tx.recurrenceRule.update({
+                        where: { id: rule.id },
+                        data: { version: { increment: 1 } },
+                    })
+            }
         },
         { timeout: 15_000 }
     )

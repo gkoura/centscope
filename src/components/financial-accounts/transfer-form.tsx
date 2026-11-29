@@ -1,4 +1,5 @@
 "use client"
+import Link from "next/link"
 import { WalletPicker } from "./wallet-picker"
 
 import { currencySymbol } from "@/lib/currency"
@@ -277,23 +278,44 @@ export function TransferForm({
             {state.message && (
                 <FieldError role="alert">{state.message}</FieldError>
             )}
-            <Button
-                type="submit"
-                disabled={
-                    pending ||
-                    !source ||
-                    !destination ||
-                    source.id === destination.id
-                }
-            >
-                {pending
-                    ? "Saving…"
-                    : editing
-                      ? "Save transfer"
-                      : initialValues
-                        ? "Create copy"
-                        : "Create transfer"}
-            </Button>
+            <div className="flex gap-2">
+                {editing && (
+                    <Button
+                        variant="outline"
+                        className="h-11 flex-1"
+                        disabled={pending}
+                        nativeButton={false}
+                        render={
+                            <Link
+                                href={
+                                    returnTo ??
+                                    `/dashboard/accounts/${contextAccountId}/transactions`
+                                }
+                            />
+                        }
+                    >
+                        Cancel
+                    </Button>
+                )}
+                <Button
+                    type="submit"
+                    className="h-11 flex-1"
+                    disabled={
+                        pending ||
+                        !source ||
+                        !destination ||
+                        source.id === destination.id
+                    }
+                >
+                    {pending
+                        ? "Saving…"
+                        : editing
+                          ? "Save transfer"
+                          : initialValues
+                            ? "Create copy"
+                            : "Create transfer"}
+                </Button>
+            </div>
         </form>
     )
 }

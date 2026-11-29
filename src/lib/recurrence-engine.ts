@@ -8,9 +8,16 @@ import {
     creationHorizon,
     firstIndexAfter,
     localToday,
+    validRepeat,
+    scheduleDate,
     type RepeatInput,
 } from "@/lib/recurrence-input"
 import { shiftMonth, validSpread } from "@/lib/expense-spread"
+import {
+    movementInclude,
+    movementSnapshot,
+    checkMovements,
+} from "@/lib/transfer-core"
 import {
     RecurrenceError,
     spreadOffset,
@@ -290,6 +297,189 @@ export async function generateRule(
     return pending.length
 }
 
+export function repeatEndingChanged(before: RepeatInput, after: RepeatInput) {
+    return before.endsOn !== after.endsOn || before.endAfter !== after.endAfter
+}
+
+function scheduleEnding(start: string, settings: RepeatInput) {
+    return (
+        settings.endsOn ??
+        (settings.endAfter === null
+            ? null
+            : scheduleDate(
+                  start,
+                  settings.frequency,
+                  settings.interval,
+                  settings.endAfter - 1
+              ))
+    )
+}
+
+/** Caller holds the account lock and has checked the selected occurrence/rule versions. */
+export async function updateRuleSchedule(
+    tx: Prisma.TransactionClient,
+    rule: RecurrenceRule,
+    settings: RepeatInput,
+    context: {
+        accountId: string
+        userId: string
+        ownerId: string
+        transactionId: string
+    },
+    template: Prisma.RecurrenceRuleUncheckedUpdateInput = {}
+) {
+    const start = rule.startsAt.toISOString().slice(0, 10)
+    if (!validRepeat(settings, start))
+        throw new RecurrenceError(
+            "Choose a valid repeat ending on or after the series’ original start date, with at most 10,000 occurrences."
+        )
+    const before = ruleInput(rule)
+    const endingChanged = repeatEndingChanged(before, settings)
+    if (endingChanged) {
+        await tx.transactionChange.createMany({
+            data: [
+                {
+                    transactionId: context.transactionId,
+                    liveTransactionId: context.transactionId,
+                    actorId: context.userId,
+                    action: "REPEAT_UPDATED",
+                    snapshot: {
+                        ...sharedAuditContext(
+                            context.ownerId,
+                            context.userId,
+                            context.accountId
+                        ),
+                        financialAccountId: context.accountId,
+                        ruleId: rule.id,
+                        startsOn: start,
+                        ruleBefore: before,
+                        ruleAfter: settings,
+                    },
+                },
+            ],
+        })
+        const ending = scheduleEnding(start, settings)
+        if (ending) {
+            const removed = await tx.transaction.findMany({
+                where: {
+                    status: "PENDING",
+                    occurrence: {
+                        ruleId: rule.id,
+                        scheduledFor: { gt: new Date(`${ending}T00:00:00Z`) },
+                    },
+                },
+                include: {
+                    occurrence: true,
+                    entries: { include: movementInclude },
+                    expenseSpread: true,
+                },
+            })
+            for (const row of removed) {
+                if (
+                    !row.entries.length ||
+                    row.entries.some(
+                        (entry) =>
+                            entry.financialAccountId !== context.accountId
+                    )
+                )
+                    throw new RecurrenceError(
+                        "An affected pending occurrence is unavailable in this account."
+                    )
+                checkMovements(row.entries, context.ownerId, false)
+            }
+            const audits = removed.map((row) => ({
+                transactionId: row.id,
+                liveTransactionId: row.id,
+                actorId: context.userId,
+                action: "DELETED",
+                snapshot: {
+                    ...sharedAuditContext(
+                        context.ownerId,
+                        context.userId,
+                        context.accountId
+                    ),
+                    financialAccountId: context.accountId,
+                    ruleId: rule.id,
+                    reason: "REPEAT_END_CHANGED",
+                    scheduledFor: row
+                        .occurrence!.scheduledFor.toISOString()
+                        .slice(0, 10),
+                    idempotencyKey: row.idempotencyKey,
+                    createdById: row.createdById,
+                    name: row.name,
+                    type: row.type,
+                    status: row.status,
+                    notes: row.notes,
+                    date: row.occurredAt.toISOString().slice(0, 10),
+                    version: row.version,
+                    entries: row.entries.map(movementSnapshot),
+                    spread: row.expenseSpread
+                        ? {
+                              startMonth: row.expenseSpread.startMonth,
+                              monthCount: row.expenseSpread.monthCount,
+                          }
+                        : null,
+                },
+            }))
+            for (let offset = 0; offset < audits.length; offset += 500)
+                await tx.transactionChange.createMany({
+                    data: audits.slice(offset, offset + 500),
+                })
+            if (removed.length) {
+                const ids = removed.map((row) => row.id)
+                // These are retired schedule slots, not manual deletions/skips. An extension may prepare them again.
+                await tx.recurrenceOccurrence.deleteMany({
+                    where: { ruleId: rule.id, transactionId: { in: ids } },
+                })
+                await tx.transaction.deleteMany({
+                    where: { id: { in: ids }, status: "PENDING" },
+                })
+            }
+        }
+    }
+    const latest = await tx.recurrenceOccurrence.findFirst({
+        where: { ruleId: rule.id },
+        orderBy: { scheduledFor: "desc" },
+    })
+    const threshold = latest?.scheduledFor.toISOString().slice(0, 10) ?? start
+    let nextIndex = firstIndexAfter(start, settings, threshold)
+    if (
+        endingChanged &&
+        settings.frequency === before.frequency &&
+        settings.interval === before.interval
+    ) {
+        const previousEnding = scheduleEnding(start, before)
+        const resumeIndex = previousEnding
+            ? firstIndexAfter(start, settings, previousEnding)
+            : rule.nextIndex
+        // A retained posted or manually excluded later slot must not hide holes from an earlier ending.
+        nextIndex = Math.min(nextIndex, rule.nextIndex, resumeIndex)
+    }
+    const next = nextSlot(start, settings, nextIndex)
+    await tx.recurrenceRule.update({
+        where: { id: rule.id },
+        data: {
+            ...template,
+            frequency: settings.frequency,
+            interval: settings.interval,
+            timezone: settings.timezone,
+            occurrenceStatus: "PENDING",
+            endsAt: settings.endsOn
+                ? new Date(`${settings.endsOn}T00:00:00Z`)
+                : null,
+            endAfter: settings.endAfter,
+            nextIndex,
+            nextOccurrenceAt: rule.stoppedAt
+                ? null
+                : next
+                  ? new Date(`${next}T00:00:00Z`)
+                  : null,
+            version: { increment: 1 },
+        },
+    })
+    await generateRule(tx, rule.id, context.userId, context.accountId)
+}
+
 export async function updateSeries(
     tx: Prisma.TransactionClient,
     input: TransactionInput,
@@ -321,6 +511,10 @@ export async function updateSeries(
     if (!input.repeat)
         throw new RecurrenceError(
             "Keep a repeat schedule for series edits. Use Stop on the recurring page to end the series."
+        )
+    if (!validRepeat(input.repeat, rule.startsAt.toISOString().slice(0, 10)))
+        throw new RecurrenceError(
+            "Choose a valid repeat schedule from the series’ original start date."
         )
     if (input.date !== selected.occurredAt.toISOString().slice(0, 10))
         throw new RecurrenceError(
@@ -539,18 +733,17 @@ export async function updateSeries(
         await tx.transactionChange.createMany({
             data: audits.slice(start, start + 500),
         })
-    // Existing dates are immutable in a series edit; cadence changes affect only ungenerated slots.
-    const latest = await tx.recurrenceOccurrence.findFirst({
-        where: { ruleId: rule.id },
-        orderBy: { scheduledFor: "desc" },
-    })
-    const anchor = rule.startsAt.toISOString().slice(0, 10),
-        threshold = latest?.scheduledFor.toISOString().slice(0, 10) ?? anchor
-    const nextIndex = firstIndexAfter(anchor, input.repeat, threshold)
-    const next = nextSlot(anchor, input.repeat, nextIndex)
-    await tx.recurrenceRule.update({
-        where: { id: rule.id },
-        data: {
+    await updateRuleSchedule(
+        tx,
+        rule,
+        input.repeat,
+        {
+            accountId: input.financialAccountId,
+            userId,
+            ownerId,
+            transactionId,
+        },
+        {
             type: changes.type,
             name: changes.name,
             notes: changes.notes,
@@ -558,22 +751,6 @@ export async function updateSeries(
             categoryId: changes.categoryId,
             amount: changes.amount,
             ...(changeSpread ? spreadTemplate : {}),
-            frequency: input.repeat.frequency,
-            interval: input.repeat.interval,
-            timezone: input.repeat.timezone,
-            occurrenceStatus: "PENDING",
-            endsAt: input.repeat.endsOn
-                ? new Date(`${input.repeat.endsOn}T00:00:00Z`)
-                : null,
-            endAfter: input.repeat.endAfter,
-            nextIndex,
-            nextOccurrenceAt: rule.stoppedAt
-                ? null
-                : next
-                  ? new Date(`${next}T00:00:00Z`)
-                  : null,
-            version: { increment: 1 },
-        },
-    })
-    await generateRule(tx, rule.id, userId, input.financialAccountId)
+        }
+    )
 }

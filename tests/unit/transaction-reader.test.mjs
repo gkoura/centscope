@@ -21,7 +21,7 @@ const stubs = {
     "@/lib/auth/session":
         "export const requireVerifiedSession=()=>{throw Error('Unexpected authentication call')};",
     "@/lib/recurrence-engine":
-        "export const createRuleForTransaction=()=>{};export const updateSeries=()=>{};",
+        "export const createRuleForTransaction=()=>{};export const updateSeries=()=>{};export const updateRuleSchedule=()=>{};export const ruleInput=()=>({});export const repeatEndingChanged=()=>false;",
     "@/lib/recurring-deletion": "export const deleteRecurringSelection=()=>{};",
     "@/lib/transfer-core": "export const movementInclude={};",
     "@/lib/transfers":
