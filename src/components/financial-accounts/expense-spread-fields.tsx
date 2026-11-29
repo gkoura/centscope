@@ -22,6 +22,7 @@ export function ExpenseSpreadFields({
     currency,
     type,
     error,
+    seriesScope = false,
 }: {
     initial?: ExpenseSpread | null
     onEnabledChange?: (enabled: boolean) => void
@@ -30,6 +31,7 @@ export function ExpenseSpreadFields({
     currency: string
     type: string
     error?: string
+    seriesScope?: boolean
 }) {
     const [enabled, setEnabled] = useState(Boolean(initial))
     const [start, setStart] = useState(initial?.startMonth ?? "")
@@ -123,6 +125,24 @@ export function ExpenseSpreadFields({
                         {preview ||
                             "Enter an amount and schedule to preview the split."}
                     </p>
+                    {seriesScope && initial && (
+                        <Field>
+                            <FieldLabel htmlFor="apply-spread-to-series">
+                                <input
+                                    id="apply-spread-to-series"
+                                    type="checkbox"
+                                    name="applySpreadToSeries"
+                                />
+                                Apply this spread even if its settings are
+                                unchanged
+                            </FieldLabel>
+                            <p className="text-sm text-muted-foreground">
+                                Use this to copy an existing spread to the
+                                selected occurrences and future payments. Each
+                                occurrence gets its own start month.
+                            </p>
+                        </Field>
+                    )}
                 </>
             )}
             {error && <FieldError role="alert">{error}</FieldError>}

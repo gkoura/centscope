@@ -11,8 +11,14 @@ import {
     type RepeatInput,
 } from "@/lib/recurrence-input"
 import { shiftMonth, validSpread } from "@/lib/expense-spread"
+import {
+    RecurrenceError,
+    spreadOffset,
+    transactionSeriesChanges,
+    applyTransactionSeriesChanges,
+} from "@/lib/recurrence-edit"
 
-export class RecurrenceError extends Error {}
+export { RecurrenceError } from "@/lib/recurrence-edit"
 export function ruleInput(rule: RecurrenceRule): RepeatInput {
     return {
         frequency: rule.frequency,
@@ -23,13 +29,7 @@ export function ruleInput(rule: RecurrenceRule): RepeatInput {
         occurrenceStatus: "PENDING",
     }
 }
-export function spreadOffset(date: string, start: string) {
-    return (
-        (Number(start.slice(0, 4)) - Number(date.slice(0, 4))) * 12 +
-        Number(start.slice(5)) -
-        Number(date.slice(5))
-    )
-}
+export { spreadOffset } from "@/lib/recurrence-edit"
 export function templateSpread(
     rule: Pick<RecurrenceRule, "spreadMonthCount" | "spreadMonthOffset">,
     date: string
@@ -301,6 +301,7 @@ export async function updateSeries(
     const selected = await tx.transaction.findFirst({
         where: {
             id: transactionId,
+            type: { in: ["EXPENSE", "INCOME"] },
             entries: { some: { financialAccountId: input.financialAccountId } },
         },
         include: { occurrence: { include: { rule: true } } },
@@ -368,6 +369,7 @@ export async function updateSeries(
         !rows.length ||
         rows.some(
             (row) =>
+                !["EXPENSE", "INCOME"].includes(row.type) ||
                 row.entries.length !== 1 ||
                 row.entries[0].financialAccountId !==
                     input.financialAccountId ||
@@ -381,10 +383,45 @@ export async function updateSeries(
         throw new RecurrenceError(
             "Choose active categories and wallets in the original currency. An affected occurrence may be unavailable."
         )
-    const ids = rows.map((row) => row.id),
-        amount = new Prisma.Decimal(input.amount).mul(
-            input.type === "EXPENSE" ? -1 : 1
+    const values = (row: (typeof rows)[number]) => ({
+        name: row.name,
+        type: row.type as TransactionInput["type"],
+        status: row.status,
+        notes: row.notes,
+        date: row.occurredAt.toISOString().slice(0, 10),
+        amount: row.entries[0].amount.abs().toFixed(2),
+        categoryId: row.entries[0].categoryId!,
+        accountWalletId: row.entries[0].accountWalletId,
+        spread: row.expenseSpread
+            ? {
+                  startMonth: row.expenseSpread.startMonth,
+                  monthCount: row.expenseSpread.monthCount,
+              }
+            : null,
+    })
+    const original = rows.find((row) => row.id === transactionId)
+    if (!original) throw new RecurrenceError("This occurrence is unavailable.")
+    const changes = transactionSeriesChanges(values(original), input)
+    if (
+        (changes.categoryId &&
+            (rows.some((row) => (changes.type ?? row.type) !== category.type) ||
+                (changes.type ?? rule.type) !== category.type)) ||
+        (changes.type && !changes.categoryId)
+    )
+        throw new RecurrenceError(
+            "A changed category must match every affected occurrence and the recurring template."
         )
+    if (
+        changes.spread &&
+        (rows.some((row) => (changes.type ?? row.type) !== "EXPENSE") ||
+            (changes.type ?? rule.type) !== "EXPENSE")
+    )
+        throw new RecurrenceError(
+            "Expense spreading can only be applied to expense occurrences."
+        )
+    const ids = rows.map((row) => row.id)
+    const changeSpread =
+        changes.spread !== undefined || changes.type === "INCOME"
     const spreadTemplate = {
         spreadMonthCount:
             input.type === "EXPENSE"
@@ -411,63 +448,93 @@ export async function updateSeries(
               }
             : null,
     })
-    const audits = rows.map((row) => ({
-        transactionId: row.id,
-        liveTransactionId: row.id,
-        actorId: userId,
-        action: "UPDATED",
-        snapshot: {
-            ...sharedAuditContext(ownerId, userId, input.financialAccountId),
-            financialAccountId: input.financialAccountId,
-            ruleId: rule.id,
-            scope: input.editScope!,
-            ruleBefore: ruleInput(rule),
-            ruleAfter: input.repeat!,
-            currency: wallet.wallet.currency,
-            before: snapshot(row),
-            after: {
-                name: input.name,
-                type: input.type,
-                status: input.status,
-                notes: input.notes,
-                date: row.occurredAt.toISOString().slice(0, 10),
-                amount: amount.toFixed(2),
-                categoryId: input.categoryId,
-                accountWalletId: input.accountWalletId,
-                version: row.version + 1,
-                spread: templateSpread(
-                    spreadTemplate,
-                    row.occurredAt.toISOString().slice(0, 10)
+    const audits = rows.map((row) => {
+        const after = applyTransactionSeriesChanges(
+            values(row),
+            changes,
+            input.date
+        )
+        return {
+            transactionId: row.id,
+            liveTransactionId: row.id,
+            actorId: userId,
+            action: "UPDATED",
+            snapshot: {
+                ...sharedAuditContext(
+                    ownerId,
+                    userId,
+                    input.financialAccountId
                 ),
+                financialAccountId: input.financialAccountId,
+                ruleId: rule.id,
+                scope: input.editScope!,
+                changedFields: Object.keys(changes),
+                ruleBefore: ruleInput(rule),
+                ruleAfter: input.repeat!,
+                currency: wallet.wallet.currency,
+                before: snapshot(row),
+                after: {
+                    ...after,
+                    amount: new Prisma.Decimal(after.amount)
+                        .mul(after.type === "EXPENSE" ? -1 : 1)
+                        .toFixed(2),
+                    version: row.version + 1,
+                },
             },
-        },
-    }))
+        }
+    })
     await tx.transaction.updateMany({
         where: { id: { in: ids } },
         data: {
-            name: input.name,
-            type: input.type,
-            status: input.status,
-            notes: input.notes,
+            name: changes.name,
+            type: changes.type,
+            status: changes.status,
+            notes: changes.notes,
             version: { increment: 1 },
         },
     })
-    await tx.ledgerEntry.updateMany({
-        where: { transactionId: { in: ids } },
-        data: {
-            amount,
-            categoryId: input.categoryId,
-            accountWalletId: input.accountWalletId,
-        },
-    })
-    await tx.expenseSpread.deleteMany({ where: { transactionId: { in: ids } } })
-    const spreads = audits
-        .filter((row) => row.snapshot.after.spread)
-        .map((row) => ({
-            transactionId: row.transactionId,
-            ...row.snapshot.after.spread!,
-        }))
-    if (spreads.length) await tx.expenseSpread.createMany({ data: spreads })
+    if (changes.amount !== undefined || changes.type !== undefined) {
+        // A type change flips each occurrence's own amount; it does not replace individual amounts.
+        const groups = new Map<string, string[]>()
+        for (const audit of audits) {
+            const amount = audit.snapshot.after.amount
+            const group = groups.get(amount) ?? []
+            group.push(audit.transactionId)
+            groups.set(amount, group)
+        }
+        for (const [amount, transactionIds] of groups)
+            await tx.ledgerEntry.updateMany({
+                where: { transactionId: { in: transactionIds } },
+                data: {
+                    amount,
+                    categoryId: changes.categoryId,
+                    accountWalletId: changes.accountWalletId,
+                },
+            })
+    } else if (
+        changes.categoryId !== undefined ||
+        changes.accountWalletId !== undefined
+    ) {
+        await tx.ledgerEntry.updateMany({
+            where: { transactionId: { in: ids } },
+            data: {
+                categoryId: changes.categoryId,
+                accountWalletId: changes.accountWalletId,
+            },
+        })
+    }
+    if (changeSpread) {
+        await tx.expenseSpread.deleteMany({
+            where: { transactionId: { in: ids } },
+        })
+        const spreads = audits
+            .filter((row) => row.snapshot.after.spread)
+            .map((row) => ({
+                transactionId: row.transactionId,
+                ...row.snapshot.after.spread!,
+            }))
+        if (spreads.length) await tx.expenseSpread.createMany({ data: spreads })
+    }
     for (let start = 0; start < audits.length; start += 500)
         await tx.transactionChange.createMany({
             data: audits.slice(start, start + 500),
@@ -484,13 +551,13 @@ export async function updateSeries(
     await tx.recurrenceRule.update({
         where: { id: rule.id },
         data: {
-            type: input.type,
-            name: input.name,
-            notes: input.notes,
-            sourceId: input.accountWalletId,
-            categoryId: input.categoryId,
-            amount: input.amount,
-            ...spreadTemplate,
+            type: changes.type,
+            name: changes.name,
+            notes: changes.notes,
+            sourceId: changes.accountWalletId,
+            categoryId: changes.categoryId,
+            amount: changes.amount,
+            ...(changeSpread ? spreadTemplate : {}),
             frequency: input.repeat.frequency,
             interval: input.repeat.interval,
             timezone: input.repeat.timezone,

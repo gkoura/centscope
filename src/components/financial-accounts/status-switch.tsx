@@ -46,7 +46,9 @@ export function StatusSwitch({
             .join(" ") || undefined
     return (
         <Field
-            className={compact ? "relative w-auto gap-0" : undefined}
+            className={
+                compact ? "relative w-auto gap-0 [&>.sr-only]:w-px" : undefined
+            }
             data-invalid={Boolean(error)}
             data-disabled={disabled || saving}
         >

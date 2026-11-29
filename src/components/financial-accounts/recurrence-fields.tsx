@@ -26,6 +26,7 @@ export function RecurrenceFields({
     error,
     scopeError,
     onScopeChange,
+    editScope,
 }: {
     initial?: RecurrenceEditing | null
     onEnabledChange?: (enabled: boolean) => void
@@ -33,9 +34,11 @@ export function RecurrenceFields({
     error?: string
     scopeError?: string
     onScopeChange: (scope: EditScope) => void
+    editScope?: EditScope | ""
 }) {
     const [enabled, setEnabled] = useState(Boolean(initial)),
-        [scope, setScope] = useState<EditScope>("ONLY")
+        [localScope, setScope] = useState<EditScope>("ONLY")
+    const scope = editScope ?? localScope
     const [frequency, setFrequency] = useState<RepeatInput["frequency"]>(
             initial?.frequency ?? "MONTHLY"
         ),
@@ -46,7 +49,7 @@ export function RecurrenceFields({
     const [timezone, setTimezone] = useState(initial?.timezone ?? "UTC"),
         [endsOn, setEndsOn] = useState(initial?.endsOn ?? ""),
         [endAfter, setEndAfter] = useState(String(initial?.endAfter ?? 12))
-    const locked = Boolean(initial && scope === "ONLY")
+    const locked = Boolean(initial && scope !== "ALL" && scope !== "FUTURE")
     let next: string | null = null
     if (
         !initial &&
@@ -75,38 +78,43 @@ export function RecurrenceFields({
                         name="expectedRuleVersion"
                         value={initial.ruleVersion}
                     />
-                    <Field>
-                        <FieldLabel htmlFor="edit-scope">
-                            Apply changes to
-                        </FieldLabel>
-                        <NativeSelect
-                            id="edit-scope"
-                            name="editScope"
-                            value={scope}
-                            className="w-full [&>select]:h-11"
-                            onChange={(event) => {
-                                const value = event.target.value as EditScope
-                                setScope(value)
-                                onScopeChange(value)
-                            }}
-                        >
-                            <option value="ONLY">Only this occurrence</option>
-                            <option value="FUTURE">
-                                This and future occurrences
-                            </option>
-                            <option value="ALL">
-                                All occurrences, including past
-                            </option>
-                        </NativeSelect>
-                        <FieldDescription>
-                            This and future uses the original scheduled date{" "}
-                            {initial.scheduledFor}. Series edits preserve each
-                            occurrence’s date. Shared details overwrite previous
-                            individual edits. Deleted and skipped occurrences
-                            stay excluded.
-                        </FieldDescription>
-                    </Field>
-                    {scope !== "ONLY" && (
+                    {editScope === undefined && (
+                        <Field>
+                            <FieldLabel htmlFor="edit-scope">
+                                Apply changes to
+                            </FieldLabel>
+                            <NativeSelect
+                                id="edit-scope"
+                                name="editScope"
+                                value={scope}
+                                className="w-full [&>select]:h-11"
+                                onChange={(event) => {
+                                    const value = event.target
+                                        .value as EditScope
+                                    setScope(value)
+                                    onScopeChange(value)
+                                }}
+                            >
+                                <option value="ONLY">
+                                    Only this occurrence
+                                </option>
+                                <option value="FUTURE">
+                                    This and future occurrences
+                                </option>
+                                <option value="ALL">
+                                    All occurrences, including past
+                                </option>
+                            </NativeSelect>
+                            <FieldDescription>
+                                This and future uses the original scheduled date{" "}
+                                {initial.scheduledFor}. Series edits preserve
+                                each occurrence’s date. Shared details overwrite
+                                previous individual edits. Deleted and skipped
+                                occurrences stay excluded.
+                            </FieldDescription>
+                        </Field>
+                    )}
+                    {editScope === undefined && scope !== "ONLY" && (
                         <Field>
                             <FieldLabel htmlFor="series-confirm">
                                 <input
@@ -130,7 +138,7 @@ export function RecurrenceFields({
                             </FieldDescription>
                         </Field>
                     )}
-                    {scopeError && (
+                    {editScope === undefined && scopeError && (
                         <FieldError role="alert">{scopeError}</FieldError>
                     )}
                 </>
@@ -169,7 +177,7 @@ export function RecurrenceFields({
             </Field>
             {enabled && (
                 <fieldset disabled={locked} className="flex flex-col gap-4">
-                    {initial && scope !== "ONLY" && (
+                    {initial && (scope === "ALL" || scope === "FUTURE") && (
                         <input type="hidden" name="repeatEnabled" value="on" />
                     )}
                     <div className="grid gap-4 sm:grid-cols-2">

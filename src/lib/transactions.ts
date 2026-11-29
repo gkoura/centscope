@@ -957,6 +957,7 @@ export async function updateOwnedTransaction(
                 },
                 include: {
                     expenseSpread: true,
+                    occurrence: true,
                     entries: {
                         include: {
                             accountWallet: { include: { wallet: true } },
@@ -979,6 +980,10 @@ export async function updateOwnedTransaction(
             if (previous.version !== expectedVersion)
                 throw new TransactionWriteError(
                     "This transaction changed. Reload it before saving your edits."
+                )
+            if (previous.occurrence && !input.editScope)
+                throw new TransactionWriteError(
+                    "Choose whether to update this occurrence, this and future occurrences, or all occurrences."
                 )
             // Serialize wallet ownership/currency checks with competing wallet changes.
             await tx.$queryRaw`

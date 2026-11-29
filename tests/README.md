@@ -2,7 +2,7 @@
 
 ## Layout and coverage
 
-`unit/` contains the existing tests for pure finance logic, using Node's built-in
+`unit/` contains isolated finance logic and service-write contract tests, using Node's built-in
 `node:test` runner and `node:assert/strict`. Tests import TypeScript source directly
 using Node's type stripping; no additional test framework is required.
 
@@ -11,6 +11,8 @@ using Node's type stripping; no additional test framework is required.
 | `wallet-input.test.mjs` | Wallet validation, exact money parsing and formatting |
 | `category-input.test.mjs` | Category defaults, validation, selection and ordering |
 | `transaction-input.test.mjs` | Transaction input, status and edit validation |
+| `recurrence-edit.test.mjs` | Explicit edit scopes, selective field propagation, spread removal/reapplication and relative month boundaries |
+| `recurrence-engine.test.mjs` | Real recurrence service with an in-memory transaction client: All/Future selection, retained individual fields/status, template updates and rejected stale edits; no database or authentication coverage |
 | `transaction-duplicate.test.mjs` | Standalone drafts, exact amounts, copied fields, chosen dates and rebased expense spreading |
 | `bulk-transaction-input.test.mjs` | Bounded versioned selections, recurring scopes, replacement targets and exact FX input |
 | `transaction-import.test.mjs` | CSV parsing, import preview and transaction filters |

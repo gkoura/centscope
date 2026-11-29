@@ -25,6 +25,7 @@ export type TransactionInput = {
     editScope?: EditScope
     expectedRuleVersion?: number
     spread?: ExpenseSpread | null
+    applySpreadToSeries?: boolean
     notes: string | null
 }
 export type TransactionFormState = {
@@ -117,7 +118,13 @@ export function validateTransactionInput(
     const repeat = readRepeat(form)
     if (repeat && !validRepeat(repeat, values.date))
         errors.repeat = "Choose a valid repeat schedule, timezone, and ending."
-    const scope = text(form, "editScope") || "ONLY"
+    const selectedScope = text(form, "editScope")
+    const scope = selectedScope || "ONLY"
+    if (
+        !selectedScope &&
+        (form.has("editScope") || form.has("expectedRuleVersion"))
+    )
+        errors.editScope = "Choose which occurrences to edit."
     if (!["ONLY", "FUTURE", "ALL"].includes(scope))
         errors.editScope = "Choose which occurrences to edit."
     if (scope !== "ONLY" && form.get("seriesConfirmed") !== "yes")
@@ -135,9 +142,15 @@ export function validateTransactionInput(
             ...values,
             amount,
             ...(spread ? { spread } : {}),
+            ...(scope !== "ONLY" && form.get("applySpreadToSeries") === "on"
+                ? { applySpreadToSeries: true }
+                : {}),
             ...(repeat ? { repeat } : {}),
-            ...(scope !== "ONLY"
-                ? { editScope: scope as EditScope, expectedRuleVersion }
+            ...(selectedScope
+                ? {
+                      editScope: scope as EditScope,
+                      ...(scope !== "ONLY" ? { expectedRuleVersion } : {}),
+                  }
                 : {}),
         } as TransactionInput,
     }

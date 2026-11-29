@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/collapsible"
 import { TransactionCategoryPicker } from "./transaction-category-picker"
 import { RecurrenceFields, type RecurrenceEditing } from "./recurrence-fields"
+import { RecurrenceEditScope } from "./recurrence-edit-scope"
 import type { EditScope } from "@/lib/recurrence-input"
 import { ExpenseSpreadFields } from "./expense-spread-fields"
 import type { ExpenseSpread } from "@/lib/expense-spread"
@@ -185,7 +186,10 @@ export function CreateTransactionForm({
         Boolean(editing?.recurrence)
     )
     const [spreadEnabled, setSpreadEnabled] = useState(Boolean(initial?.spread))
-    const [editScope, setEditScope] = useState<EditScope>("ONLY")
+    const [editScope, setEditScope] = useState<EditScope | "">(
+        editing?.recurrence ? "" : "ONLY"
+    )
+    const seriesScope = editScope === "ALL" || editScope === "FUTURE"
     const [state, action, pending] = useActionState(
         async (previous: TransactionFormState, form: FormData) => {
             const next = await (
@@ -285,6 +289,21 @@ export function CreateTransactionForm({
             />
             <fieldset disabled={pending} className="contents">
                 <FieldGroup className="gap-4 [&_[data-slot=date-picker]_[data-slot=toggle-group-item]]:h-11 [&_[data-slot=date-picker]>button]:h-11 [&_[data-slot=field-label]]:min-h-5 [&_[data-slot=field]]:gap-1.5 [&_[data-slot=select-trigger]]:h-11">
+                    {editing?.recurrence && (
+                        <RecurrenceEditScope
+                            initial={editing.recurrence}
+                            value={editScope}
+                            error={state.errors?.editScope}
+                            onChange={(scope) => {
+                                setEditScope(scope)
+                                if (scope !== "ONLY")
+                                    setValues((previous) => ({
+                                        ...previous,
+                                        date: editing.date,
+                                    }))
+                            }}
+                        />
+                    )}
                     <div className="flex items-end justify-between gap-6">
                         <div className="min-w-0 flex-1">
                             <TransactionSelect
@@ -446,12 +465,12 @@ export function CreateTransactionForm({
                     </Field>
                     <Field data-invalid={Boolean(state.errors?.date)}>
                         <FieldLabel htmlFor="transaction-date">Date</FieldLabel>
-                        <fieldset disabled={editScope !== "ONLY"}>
+                        <fieldset disabled={seriesScope}>
                             <DatePicker
                                 id="transaction-date"
                                 name="date"
                                 showShortcuts
-                                disabled={editScope !== "ONLY"}
+                                disabled={seriesScope}
                                 value={values.date}
                                 onChange={(value) => update("date", value)}
                                 aria-invalid={Boolean(state.errors?.date)}
@@ -462,7 +481,7 @@ export function CreateTransactionForm({
                                 }
                             />
                         </fieldset>
-                        {editScope !== "ONLY" && (
+                        {seriesScope && (
                             <input
                                 type="hidden"
                                 name="date"
@@ -566,6 +585,11 @@ export function CreateTransactionForm({
                                     date={values.date}
                                     error={state.errors?.repeat}
                                     scopeError={state.errors?.editScope}
+                                    editScope={
+                                        editing?.recurrence
+                                            ? editScope
+                                            : undefined
+                                    }
                                     onScopeChange={(scope) => {
                                         setEditScope(scope)
                                         if (scope !== "ONLY" && editing)
@@ -575,7 +599,7 @@ export function CreateTransactionForm({
                                             }))
                                     }}
                                 />
-                                {editScope !== "ONLY" && (
+                                {seriesScope && (
                                     <p className="text-sm text-muted-foreground">
                                         Dates stay unchanged for series edits.
                                         Choose Only this occurrence to change
@@ -590,6 +614,7 @@ export function CreateTransactionForm({
                                     currency={currency}
                                     type={values.type}
                                     error={state.errors?.spread}
+                                    seriesScope={seriesScope}
                                 />
                                 <Field
                                     data-invalid={Boolean(state.errors?.notes)}
