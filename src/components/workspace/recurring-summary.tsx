@@ -83,7 +83,7 @@ export function RecurringSummary({
                                         </p>
                                     </div>
                                     <p
-                                        className="max-w-[45%] text-right text-sm font-semibold [overflow-wrap:anywhere] tabular-nums"
+                                        className="max-w-[45%] text-right text-sm font-semibold wrap-anywhere tabular-nums"
                                         data-flow={flow}
                                     >
                                         {rule.type === "INCOME"

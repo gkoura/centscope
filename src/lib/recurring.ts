@@ -197,7 +197,15 @@ export async function listOwnedRecurringSummary(
 ): Promise<RecurringSummaryItem[]> {
     const { ownerId } = await financialAccess(accountId)
     const rules = await prisma.recurrenceRule.findMany({
-        where: { ...ownedRecurringWhere(accountId, ownerId), stoppedAt: null },
+        where: {
+            ...ownedRecurringWhere(accountId, ownerId),
+            stoppedAt: null,
+            occurrences: {
+                some: {
+                    transaction: { is: { status: "PENDING" } },
+                },
+            },
+        },
         select: {
             id: true,
             name: true,
