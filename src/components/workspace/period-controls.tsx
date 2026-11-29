@@ -48,6 +48,7 @@ export function PeriodControls({
         for (const key of [
             "before",
             "after",
+            "pageSize",
             "view",
             "month",
             "year",

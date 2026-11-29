@@ -544,7 +544,10 @@ export async function listOwnedAccountTransactions(
         before = options.unpaginated ? null : decodeCursor(cursor)
     const after = options.unpaginated ? null : decodeCursor(options.after)
     const anchor = after ?? before
-    const pageSize = options.pageSize === 50 ? 50 : 25
+    const pageSize =
+        options.pageSize === 25 || options.pageSize === 100
+            ? options.pageSize
+            : 50
     const selectedWallets = walletFilterIds(filters.wallet)
     const qualifying: Prisma.LedgerEntryWhereInput = {
         financialAccountId,

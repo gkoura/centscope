@@ -10,6 +10,11 @@ import { PeriodControls } from "@/components/workspace/period-controls"
 import { TransactionControls } from "@/components/workspace/transaction-controls"
 import { BulkTransactionFeed } from "@/components/workspace/bulk-transaction-feed"
 import { TransactionSummary } from "@/components/workspace/transaction-summary"
+import { TransactionPageSize } from "./transaction-page-size"
+import {
+    transactionPagination,
+    transactionPageSizeQuery,
+} from "@/lib/transaction-pagination"
 import { Button } from "@/components/ui/button"
 import {
     Empty,
@@ -59,13 +64,18 @@ export function CachedTransactions({
         )
     const { wallets, categories } = reference.data
     const { history, activity, period, filters } = result.data
-    const before = typeof query.before === "string" ? query.before : undefined,
-        after = typeof query.after === "string" ? query.after : undefined
+    const pagination = transactionPagination(period, query)
+    const { before, after } = pagination
+    const paginationQuery = transactionPageSizeQuery(pagination)
     const base = `/dashboard/accounts/${id}/transactions`
     const filterQuery = Object.fromEntries(
         Object.entries(filters).filter(([, value]) => value)
     ) as Record<string, string>
-    const currentQuery = { ...filterQuery, ...periodQuery(period) }
+    const currentQuery = {
+        ...filterQuery,
+        ...periodQuery(period),
+        ...paginationQuery,
+    }
     if (period.view !== "custom") {
         delete currentQuery.from
         delete currentQuery.to
@@ -103,6 +113,7 @@ export function CachedTransactions({
                     accountId={id}
                     period={period}
                     filters={filters}
+                    paginationQuery={paginationQuery}
                     wallets={wallets}
                     categories={categories}
                     onSelectTransactions={
@@ -116,19 +127,21 @@ export function CachedTransactions({
                     }
                 />
             </div>
+            <TransactionPageSize
+                basePath={base}
+                query={currentQuery}
+                pagination={pagination}
+                shown={history.transactions.length}
+                total={activity.count}
+            />
             {history.transactions.length ? (
                 <section aria-label="Transaction history">
                     <div className="sr-only">
                         <h2>
-                            {period.view === "month"
+                            {pagination.unpaginated
                                 ? "All transactions"
                                 : "Transactions"}
                         </h2>
-                        <span className="text-xs text-muted-foreground">
-                            {period.view === "month"
-                                ? `${activity.count} in ${period.label}`
-                                : `${history.transactions.length} shown · ${activity.count} total`}
-                        </span>
                     </div>
                     <BulkTransactionFeed
                         key={pageHref({
@@ -172,7 +185,7 @@ export function CachedTransactions({
                                 <Link
                                     href={
                                         selectedFilters
-                                            ? `${base}?${new URLSearchParams(periodQuery(period))}`
+                                            ? `${base}?${new URLSearchParams({ ...periodQuery(period), ...paginationQuery })}`
                                             : base
                                     }
                                     scroll={false}
@@ -186,7 +199,7 @@ export function CachedTransactions({
                     </EmptyContent>
                 </Empty>
             )}
-            {period.view !== "month" &&
+            {!pagination.unpaginated &&
                 (history.previousCursor ||
                     history.nextCursor ||
                     before ||

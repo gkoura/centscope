@@ -465,6 +465,7 @@ test("a transaction response supplies Analytics without another request, with cu
         view: "year",
         year: "2026",
         before: "cursor",
+        pageSize: "100",
         wallet: "a",
         status: "POSTED",
     }

@@ -25,6 +25,7 @@ import { getOwnedMonthlyAnalysis } from "@/lib/monthly-analysis-data"
 import { listOwnedTransferWallets } from "@/lib/transfers"
 import { resolveAccountPeriod } from "@/lib/account-period"
 import { parseTransactionFilters } from "@/lib/transaction-filters"
+import { transactionPagination } from "@/lib/transaction-pagination"
 import type { WorkspaceRequest } from "@/lib/workspace-cache-policy"
 
 type Account = Awaited<ReturnType<typeof workspaceAccount>>
@@ -49,18 +50,13 @@ async function transactions(
         from: period.from || undefined,
         to: period.to || undefined,
     }
+    const pagination = transactionPagination(period, query)
     const [history, activity] = await Promise.all([
-        listOwnedAccountTransactions(
-            accountId,
-            typeof query.before === "string" ? query.before : undefined,
-            filters,
-            {
-                unpaginated: period.view === "month",
-                pageSize: 50,
-                after:
-                    typeof query.after === "string" ? query.after : undefined,
-            }
-        ),
+        listOwnedAccountTransactions(accountId, pagination.before, filters, {
+            unpaginated: pagination.unpaginated,
+            pageSize: pagination.pageSize,
+            after: pagination.after,
+        }),
         getOwnedAccountActivity(accountId, filters),
     ])
     return { history, activity, period, filters }

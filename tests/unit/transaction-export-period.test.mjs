@@ -54,6 +54,7 @@ test("export keeps non-date filters but replaces page dates and drops navigation
             month: "2001-01",
             view: "month",
             before: "old",
+            pageSize: "25",
         },
         { from: "2020-06-01", to: "2020-06-30" }
     )

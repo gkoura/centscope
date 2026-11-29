@@ -8,9 +8,13 @@ import {
     type TransactionQuery,
 } from "./transaction-filters.ts"
 import { resolveAccountPeriod, periodQuery } from "./account-period.ts"
+import {
+    transactionPagination,
+    transactionPageSizeQuery,
+} from "./transaction-pagination.ts"
 
-// v10 includes category icon keys in reference, transaction and analytics payloads.
-export const WORKSPACE_CACHE_VERSION = 10
+// v11 separates transaction page sizes and retires paginated short-range snapshots.
+export const WORKSPACE_CACHE_VERSION = 11
 export const WORKSPACE_CACHE_MAX_AGE = 24 * 60 * 60 * 1000
 export const WORKSPACE_CACHE_MAX_BYTES = 20 * 1024 * 1024
 export const WORKSPACE_CACHE_MAX_QUERIES = 60
@@ -66,10 +70,12 @@ export function canonicalWorkspaceRequest(
         }
         if (values.wallet)
             values.wallet = String(values.wallet).split(",").sort().join(",")
-        if (resource === "transactions" && period.view !== "month")
-            for (const key of ["before", "after"])
-                if (typeof query[key] === "string")
-                    values[key] = query[key].slice(0, 512)
+        if (resource === "transactions") {
+            const pagination = transactionPagination(period, query)
+            Object.assign(values, transactionPageSizeQuery(pagination))
+            if (pagination.before) values.before = pagination.before
+            if (pagination.after) values.after = pagination.after
+        }
     } else if (resource === "pendingPayments") {
         values = { day: today }
     } else if (
