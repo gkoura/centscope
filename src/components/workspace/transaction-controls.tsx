@@ -2,7 +2,8 @@
 
 import { TransactionCategoryFilter } from "./transaction-category-filter"
 import { ALL_CATEGORIES } from "@/lib/category-selection"
-import { NativeSelect } from "@/components/ui/native-select"
+import { Radio } from "@base-ui/react/radio"
+import { RadioGroup } from "@/components/ui/radio-group"
 import {
     categoryFilterSelection,
     categoryFilterValue,
@@ -236,24 +237,28 @@ export function TransactionControls({
                                         ],
                                     },
                                 ].map((field) => (
-                                    <Field key={field.name}>
-                                        <FieldLabel
-                                            htmlFor={`filter-${field.name}`}
+                                    <FieldSet
+                                        key={field.name}
+                                        className="gap-2"
+                                    >
+                                        <FieldLegend
+                                            id={`filter-${field.name}-label`}
+                                            variant="label"
                                         >
                                             {field.label}
-                                        </FieldLabel>
-                                        <NativeSelect
+                                        </FieldLegend>
+                                        <RadioGroup
                                             id={`filter-${field.name}`}
                                             name={field.name}
+                                            aria-labelledby={`filter-${field.name}-label`}
                                             {...(field.name === "type"
                                                 ? {
                                                       value: typeDraft,
-                                                      onChange: (
-                                                          event: React.ChangeEvent<HTMLSelectElement>
+                                                      onValueChange: (
+                                                          value: string
                                                       ) => {
                                                           setTypeDraft(
-                                                              event.target
-                                                                  .value as typeof typeDraft
+                                                              value as typeof typeDraft
                                                           )
                                                           setCategoryDraft(
                                                               ALL_CATEGORIES
@@ -264,19 +269,22 @@ export function TransactionControls({
                                                       defaultValue:
                                                           filters.status ?? "",
                                                   })}
-                                            className="w-full [&>select]:h-11"
+                                            className="flex flex-wrap gap-2"
                                         >
-                                            <option value="">All</option>
-                                            {field.options.map((option) => (
-                                                <option
+                                            {[
+                                                { id: "", name: "All" },
+                                                ...field.options,
+                                            ].map((option) => (
+                                                <Radio.Root
                                                     key={option.id}
                                                     value={option.id}
+                                                    className="wallet-choice"
                                                 >
                                                     {option.name}
-                                                </option>
+                                                </Radio.Root>
                                             ))}
-                                        </NativeSelect>
-                                    </Field>
+                                        </RadioGroup>
+                                    </FieldSet>
                                 ))}
                                 <Field>
                                     <FieldLabel htmlFor="filter-category">
