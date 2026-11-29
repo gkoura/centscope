@@ -25,7 +25,6 @@ import { getOwnedMonthlyAnalysis } from "@/lib/monthly-analysis-data"
 import { listOwnedTransferWallets } from "@/lib/transfers"
 import { resolveAccountPeriod } from "@/lib/account-period"
 import { parseTransactionFilters } from "@/lib/transaction-filters"
-import { transactionPagination } from "@/lib/transaction-pagination"
 import type { WorkspaceRequest } from "@/lib/workspace-cache-policy"
 
 type Account = Awaited<ReturnType<typeof workspaceAccount>>
@@ -50,13 +49,8 @@ async function transactions(
         from: period.from || undefined,
         to: period.to || undefined,
     }
-    const pagination = transactionPagination(period, query)
     const [history, activity] = await Promise.all([
-        listOwnedAccountTransactions(accountId, pagination.before, filters, {
-            unpaginated: pagination.unpaginated,
-            pageSize: pagination.pageSize,
-            after: pagination.after,
-        }),
+        listOwnedAccountTransactions(accountId, filters),
         getOwnedAccountActivity(accountId, filters),
     ])
     return { history, activity, period, filters }
@@ -185,9 +179,7 @@ export async function readWorkspaceData(
                 String(query.budgetId),
                 String(query.date),
                 query.mode === "smoothed" ? "smoothed" : "actual",
-                Number(query.page ?? 0),
-                query.scope === "month" ? "month" : "budget",
-                query.grouped === "true"
+                query.scope === "month" ? "month" : "budget"
             )
         case "budgets":
             return getRecurringBudgets(

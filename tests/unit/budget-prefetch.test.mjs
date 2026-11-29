@@ -7,7 +7,7 @@ import {
 import { canonicalWorkspaceRequest } from "../../src/lib/workspace-cache-policy.ts"
 const today = "2026-11-11"
 
-test("budget speculation warms only adjacent periods and four visible popup pages", () => {
+test("budget speculation warms only adjacent periods and four visible popup lists", () => {
     const plan = budgetPrefetchRequests(
         "personal",
         ["a", "b", "c", "d", "e"],
@@ -36,7 +36,7 @@ test("budget speculation warms only adjacent periods and four visible popup page
     assert.ok(
         plan
             .slice(2)
-            .every((r) => r.query.date === "2026-11-01" && r.query.page === "0")
+            .every((r) => r.query.date === "2026-11-01" && !("page" in r.query))
     )
     assert.deepEqual(
         plan[2],

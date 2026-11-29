@@ -1,6 +1,6 @@
 "use client"
 import { CategoryIcon } from "@/components/financial-accounts/category-icon"
-import { useState } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { useUtcDay } from "@/hooks/use-utc-day"
 import Link from "next/link"
 import {
@@ -30,23 +30,30 @@ import { Badge } from "@/components/ui/badge"
 type Transaction = Awaited<
     ReturnType<typeof listOwnedAccountTransactions>
 >["transactions"][number]
-export function TransactionFeed({
+export function TransactionFeed<T extends Transaction>({
     accountId,
     transactions,
     returnTo,
     selection,
+    getAmount,
+    amountLabel,
+    renderDetails,
 }: {
     accountId: string
-    transactions: Transaction[]
+    transactions: T[]
     returnTo: string
     selection?: { ids: string[]; toggle: (id: string) => void }
+    getAmount?: (transaction: T) => string
+    amountLabel?: string
+    renderDetails?: (transaction: T) => ReactNode
 }) {
+    const feedId = useId()
     const today = useUtcDay()
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const selected = transactions.find(
         (transaction) => transaction.id === selectedId
     )
-    const days = new Map<string, Transaction[]>()
+    const days = new Map<string, T[]>()
     for (const transaction of transactions) {
         const rows = days.get(transaction.date) ?? []
         rows.push(transaction)
@@ -118,17 +125,17 @@ export function TransactionFeed({
                                             aria-hidden={
                                                 selection ? true : undefined
                                             }
-                                            aria-label={`View ${transaction.name}, ${transaction.status.toLowerCase()}, ${formatWalletMoney(transaction.amount, transaction.currency)}`}
+                                            aria-label={`View ${transaction.name}, ${transaction.status.toLowerCase()}, ${formatWalletMoney(getAmount?.(transaction) ?? transaction.amount, transaction.currency)}${amountLabel ? `, ${amountLabel}` : ""}`}
                                             aria-describedby={
                                                 [
                                                     pending
-                                                        ? `status-${transaction.id}`
+                                                        ? `${feedId}-status-${transaction.id}`
                                                         : "",
                                                     transaction.occurrence
-                                                        ? `recurring-${transaction.id}`
+                                                        ? `${feedId}-recurring-${transaction.id}`
                                                         : "",
                                                     transaction.expenseSpread
-                                                        ? `spread-${transaction.id}`
+                                                        ? `${feedId}-spread-${transaction.id}`
                                                         : "",
                                                 ]
                                                     .filter(Boolean)
@@ -143,7 +150,7 @@ export function TransactionFeed({
                                                             aria-label={`Select ${transaction.name}`}
                                                             aria-describedby={
                                                                 pending
-                                                                    ? `status-${transaction.id}`
+                                                                    ? `${feedId}-status-${transaction.id}`
                                                                     : undefined
                                                             }
                                                             checked={selection.ids.includes(
@@ -218,7 +225,7 @@ export function TransactionFeed({
                                             </span>
                                             {pending && (
                                                 <span
-                                                    id={`status-${transaction.id}`}
+                                                    id={`${feedId}-status-${transaction.id}`}
                                                     className="sr-only"
                                                 >
                                                     {statusLabel}
@@ -231,7 +238,7 @@ export function TransactionFeed({
                                                     </span>
                                                     {transaction.occurrence && (
                                                         <span
-                                                            id={`recurring-${transaction.id}`}
+                                                            id={`${feedId}-recurring-${transaction.id}`}
                                                             className="shrink-0 text-muted-foreground"
                                                             title="Part of a repeating transaction"
                                                         >
@@ -246,7 +253,7 @@ export function TransactionFeed({
                                                     )}
                                                     {transaction.expenseSpread && (
                                                         <span
-                                                            id={`spread-${transaction.id}`}
+                                                            id={`${feedId}-spread-${transaction.id}`}
                                                             className="shrink-0 text-muted-foreground"
                                                             title={`Expense allocated across ${transaction.expenseSpread.monthCount} months`}
                                                         >
@@ -292,8 +299,13 @@ export function TransactionFeed({
                                                         ?.direction ===
                                                     "INTERNAL"
                                                         ? "Between wallets"
-                                                        : `${transaction.type === "INCOME" ? "+" : ""}${formatWalletMoney(transaction.amount, transaction.currency)}`}
+                                                        : `${transaction.type === "INCOME" ? "+" : ""}${formatWalletMoney(getAmount?.(transaction) ?? transaction.amount, transaction.currency)}`}
                                                 </span>
+                                                {amountLabel && (
+                                                    <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                                                        {amountLabel}
+                                                    </span>
+                                                )}
                                             </span>
                                             <ChevronRight
                                                 className="size-3 shrink-0 text-muted-foreground"
@@ -438,6 +450,7 @@ export function TransactionFeed({
                                     {selected.notes}
                                 </p>
                             )}
+                            {renderDetails?.(selected)}
                             <div className="mt-2 flex flex-col items-start gap-4 border-t pt-5">
                                 {selected.canChangeStatus ? (
                                     <>

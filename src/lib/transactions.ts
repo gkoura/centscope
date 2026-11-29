@@ -22,7 +22,7 @@ import { createRuleForTransaction, updateSeries } from "@/lib/recurrence-engine"
 import { validRepeat } from "@/lib/recurrence-input"
 
 import { deleteRecurringSelection } from "@/lib/recurring-deletion"
-import { movementInclude } from "@/lib/transfer-core"
+import { transactionView, transactionViewInclude } from "@/lib/transaction-view"
 import { isTransferReference, deleteOwnedTransfer } from "@/lib/transfers"
 import type { DeleteScope } from "@/lib/transaction-deletion-input"
 
@@ -514,40 +514,11 @@ export async function changeOwnedTransactionStatus(input: {
     )
 }
 
-function decodeCursor(cursor?: string) {
-    if (!cursor || cursor.length > 512) return null
-    try {
-        const value = JSON.parse(Buffer.from(cursor, "base64url").toString())
-        if (
-            value.v !== 2 ||
-            typeof value.id !== "string" ||
-            !value.id ||
-            value.id.length > 128 ||
-            typeof value.date !== "string"
-        )
-            return null
-        const date = new Date(value.date)
-        if (!Number.isFinite(date.getTime())) return null
-        return { id: value.id as string, date }
-    } catch {
-        return null
-    }
-}
-
 export async function listOwnedAccountTransactions(
     financialAccountId: string,
-    cursor?: string,
-    filters: TransactionFilters = {},
-    options: { unpaginated?: boolean; pageSize?: number; after?: string } = {}
+    filters: TransactionFilters = {}
 ) {
-    const { ownerId } = await financialAccess(financialAccountId),
-        before = options.unpaginated ? null : decodeCursor(cursor)
-    const after = options.unpaginated ? null : decodeCursor(options.after)
-    const anchor = after ?? before
-    const pageSize =
-        options.pageSize === 25 || options.pageSize === 100
-            ? options.pageSize
-            : 50
+    const { ownerId } = await financialAccess(financialAccountId)
     const selectedWallets = walletFilterIds(filters.wallet)
     const qualifying: Prisma.LedgerEntryWhereInput = {
         financialAccountId,
@@ -603,162 +574,16 @@ export async function listOwnedAccountTransactions(
                               },
                           }
                         : {}),
-                    ...(anchor
-                        ? {
-                              AND: [
-                                  {
-                                      OR: [
-                                          {
-                                              occurredAt: {
-                                                  [after ? "gt" : "lt"]:
-                                                      anchor.date,
-                                              },
-                                          },
-                                          {
-                                              occurredAt: anchor.date,
-                                              id: {
-                                                  [after ? "gt" : "lt"]:
-                                                      anchor.id,
-                                              },
-                                          },
-                                      ],
-                                  },
-                              ],
-                          }
-                        : {}),
                 },
-                include: {
-                    entries: { include: movementInclude },
-                    expenseSpread: true,
-                    occurrence: { select: { ruleId: true } },
-                },
-                orderBy: [
-                    { occurredAt: after ? "asc" : "desc" },
-                    { id: after ? "asc" : "desc" },
-                ],
-                ...(options.unpaginated ? {} : { take: pageSize + 1 }),
+                include: transactionViewInclude,
+                orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
             }),
         { isolationLevel: "RepeatableRead", maxWait: 10_000, timeout: 15_000 }
     )
-    const page = options.unpaginated ? rows : rows.slice(0, pageSize)
-    if (after) page.reverse()
-    const last = page.at(-1),
-        first = page[0]
-    const encode = (row: typeof first) =>
-        row
-            ? Buffer.from(
-                  JSON.stringify({
-                      v: 2,
-                      id: row.id,
-                      date: row.occurredAt.toISOString(),
-                  })
-              ).toString("base64url")
-            : null
     return {
-        previousCursor:
-            !options.unpaginated &&
-            first &&
-            (before || (after && rows.length > pageSize))
-                ? encode(first)
-                : null,
-        nextCursor:
-            !options.unpaginated && (after || rows.length > pageSize) && last
-                ? Buffer.from(
-                      JSON.stringify({
-                          v: 2,
-                          id: last.id,
-                          date: last.occurredAt.toISOString(),
-                      })
-                  ).toString("base64url")
-                : null,
-        transactions: page.map((row) => {
-            const entry = row.entries.find(
-                (e) =>
-                    e.financialAccountId === financialAccountId &&
-                    (!selectedWallets.length ||
-                        selectedWallets.includes(e.accountWalletId))
-            )!
-            const owned = (e: typeof entry) =>
-                e.accountWallet.wallet.ownerId === ownerId &&
-                e.accountWallet.financialAccount.ownerId === ownerId
-            const endpoint = (e: typeof entry) => ({
-                available: owned(e),
-                id: owned(e) ? e.accountWalletId : "",
-                walletName: owned(e)
-                    ? e.accountWallet.wallet.name
-                    : "Other account",
-                accountName: owned(e)
-                    ? e.accountWallet.financialAccount.name
-                    : "",
-                amount: owned(e) ? e.amount.abs().toFixed(2) : "",
-                currency: owned(e) ? e.accountWallet.wallet.currency : "",
-            })
-            const transfer =
-                row.type === "TRANSFER"
-                    ? {
-                          source: endpoint(
-                              row.entries.find((e) => e.amount.isNegative())!
-                          ),
-                          destination: endpoint(
-                              row.entries.find((e) => e.amount.isPositive())!
-                          ),
-                          direction:
-                              row.entries.every(
-                                  (e) =>
-                                      e.financialAccountId ===
-                                      financialAccountId
-                              ) &&
-                              row.entries.every(
-                                  (e) =>
-                                      !selectedWallets.length ||
-                                      selectedWallets.includes(
-                                          e.accountWalletId
-                                      )
-                              )
-                                  ? "INTERNAL"
-                                  : entry.amount.isNegative()
-                                    ? "OUT"
-                                    : "IN",
-                      }
-                    : null
-            return {
-                id: row.id,
-                name: row.name,
-                type: row.type,
-                status: row.status,
-                notes: row.notes,
-                version: row.version,
-                expenseSpread: row.expenseSpread,
-                occurrence: row.occurrence,
-                date: row.occurredAt.toISOString().slice(0, 10),
-                amount: entry.amount.toFixed(2),
-                currency: entry.accountWallet.wallet.currency,
-                walletName: entry.accountWallet.wallet.name,
-                canChangeStatus: row.entries.every(
-                    (e) =>
-                        owned(e) &&
-                        !e.accountWallet.archivedAt &&
-                        !e.accountWallet.wallet.archivedAt &&
-                        !e.accountWallet.financialAccount.archivedAt
-                ),
-                categoryIconKey: entry.category?.iconKey ?? null,
-                parentCategoryIconKey: entry.category?.parent?.iconKey ?? null,
-                categoryName:
-                    entry.category?.parent?.name ??
-                    entry.category?.name ??
-                    null,
-                subcategoryName: entry.category?.parent
-                    ? entry.category.name
-                    : null,
-                category:
-                    row.type === "TRANSFER"
-                        ? null
-                        : entry.category
-                          ? `${entry.category.parent ? `${entry.category.parent.name} / ` : ""}${entry.category.name}`
-                          : null,
-                transfer,
-            }
-        }),
+        transactions: rows.map((row) =>
+            transactionView(row, financialAccountId, ownerId, selectedWallets)
+        ),
     }
 }
 

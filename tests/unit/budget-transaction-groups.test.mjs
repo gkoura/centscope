@@ -49,7 +49,7 @@ test("grouped view includes more than a flat page and preserves same-day source 
     )
     assert.deepEqual(groupBudgetTransactions([]), [])
 })
-test("yearly budget chart details keep the clicked month and grouped results have a separate unpaged cache key", () => {
+test("yearly budget chart details keep the clicked month and grouping reuses the complete list", () => {
     const request = (query = {}) =>
         canonicalWorkspaceRequest(
             {
@@ -71,9 +71,9 @@ test("yearly budget chart details keep the clicked month and grouped results hav
     assert.equal(monthly.query.scope, "month")
     assert.notDeepEqual(monthly, request())
     const grouped = request({ scope: "month", grouped: "true", page: "5" })
-    assert.equal(grouped.query.page, "0")
-    assert.equal(grouped.query.format, "category-groups-v1")
-    assert.notDeepEqual(grouped, monthly)
+    assert.equal(grouped.query.page, undefined)
+    assert.equal(grouped.query.format, "transaction-cards-v1")
+    assert.deepEqual(grouped, monthly)
     assert.equal(
         request({ cadence: "WEEKLY", scope: "month" }).query.date,
         "2026-10-01"

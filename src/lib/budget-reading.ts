@@ -17,6 +17,7 @@ import {
 import { budgetContribution, type BudgetMode } from "@/lib/budget-contribution"
 import { centsMoney, moneyCents, shiftMonth } from "@/lib/expense-spread"
 import type { Prisma } from "@/generated/prisma/client"
+import { transactionView, transactionViewInclude } from "@/lib/transaction-view"
 
 const planInclude = {
     categorySelections: {
@@ -246,11 +247,9 @@ export async function getBudgetTransactions(
     budgetId: string,
     date: string,
     mode: BudgetMode,
-    page = 0,
-    scope: "budget" | "month" = "budget",
-    grouped = false
+    scope: "budget" | "month" = "budget"
 ) {
-    await financialAccess(accountId)
+    const { ownerId } = await financialAccess(accountId)
     return prisma.$transaction(
         async (tx) => {
             const plan = await tx.recurringBudget.findFirst({
@@ -287,18 +286,8 @@ export async function getBudgetTransactions(
                             },
                         },
                     },
-                    accountWallet: {
-                        select: { wallet: { select: { name: true } } },
-                    },
                     transaction: {
-                        select: {
-                            id: true,
-                            name: true,
-                            occurredAt: true,
-                            expenseSpread: {
-                                select: { startMonth: true, monthCount: true },
-                            },
-                        },
+                        include: transactionViewInclude,
                     },
                 },
                 orderBy: [
@@ -321,14 +310,15 @@ export async function getBudgetTransactions(
                 if (moneyCents(contribution.amount) === BigInt(0)) return []
                 return [
                     {
-                        id: entry.transaction.id,
-                        name: entry.transaction.name,
+                        ...transactionView(
+                            entry.transaction,
+                            accountId,
+                            ownerId
+                        ),
                         paidOn,
                         originalAmount,
                         contribution: contribution.amount,
                         allocations: contribution.allocations,
-                        spread: entry.transaction.expenseSpread,
-                        wallet: entry.accountWallet.wallet.name,
                         categoryIconKey: entry.category?.iconKey ?? null,
                         parentCategoryIconKey:
                             entry.category?.parent?.iconKey ?? null,
@@ -366,11 +356,7 @@ export async function getBudgetTransactions(
                     )
                 ),
                 count: rows.length,
-                page,
-                pageSize: 100,
-                transactions: grouped
-                    ? rows
-                    : rows.slice(page * 100, (page + 1) * 100),
+                transactions: rows,
             }
         },
         { isolationLevel: "RepeatableRead", timeout: 15_000 }

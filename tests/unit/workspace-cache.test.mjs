@@ -46,7 +46,7 @@ test("month caches share equivalent URLs but separate accounts, users, revisions
             today
         )
     )
-    assert.notDeepEqual(
+    assert.deepEqual(
         request({ view: "year", before: "one" }),
         request({ view: "year", before: "two" })
     )
@@ -222,7 +222,7 @@ test("access/revision rejection cannot turn saved data back into success on relo
     }
 })
 
-test("all-time workspace keys drop stale dates but retain transaction filters and pagination", () => {
+test("all-time workspace keys drop stale dates and pagination but retain transaction filters", () => {
     const all = request({
         view: "all",
         from: "2000-01-01",
@@ -232,7 +232,6 @@ test("all-time workspace keys drop stale dates but retain transaction filters an
         before: "cursor",
     })
     assert.deepEqual(all.query, {
-        before: "cursor",
         view: "all",
         wallet: "a,b",
     })

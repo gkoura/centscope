@@ -1,6 +1,6 @@
 import { validDay, type AccountPeriod } from "./account-period.ts"
 
-/** Only return to the authorized account's transaction list. */
+/** Only return to an authorized account's transaction, budget or analytics workspace. */
 export function transactionReturnPath(
     value: unknown,
     accountId: string,
@@ -10,11 +10,18 @@ export function transactionReturnPath(
     if (
         typeof value === "string" &&
         value.length <= 4096 &&
-        value.startsWith(`${base}?`)
+        value.startsWith(`/dashboard/accounts/${accountId}/`)
     ) {
         const url = new URL(value, "https://fintrack.invalid")
-        if (url.origin === "https://fintrack.invalid" && url.pathname === base)
-            return `${base}${url.search}`
+        if (
+            url.origin === "https://fintrack.invalid" &&
+            [
+                base,
+                `/dashboard/accounts/${accountId}/budgets`,
+                `/dashboard/accounts/${accountId}/analytics`,
+            ].includes(url.pathname)
+        )
+            return `${url.pathname}${url.search}`
     }
     return date && validDay(date)
         ? `${base}?view=month&month=${date.slice(0, 7)}`

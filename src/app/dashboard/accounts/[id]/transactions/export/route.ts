@@ -35,14 +35,8 @@ export async function GET(
         from: allTime ? undefined : range.from,
         to: allTime ? undefined : range.to,
     }
-    // A single Repeatable Read query exports a consistent snapshot across all pages.
-    // Navigation cursors are deliberately ignored.
-    const { transactions } = await listOwnedAccountTransactions(
-        id,
-        undefined,
-        filters,
-        { unpaginated: true }
-    )
+    // Export the complete filtered result in one Repeatable Read snapshot.
+    const { transactions } = await listOwnedAccountTransactions(id, filters)
     return new Response(transactionsCsv(transactions), {
         headers: {
             "Content-Type": "text/csv; charset=utf-8",

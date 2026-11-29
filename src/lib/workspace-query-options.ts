@@ -73,7 +73,7 @@ export function workspaceQueryOptions<R extends WorkspaceResource>(
             const data = body.data as WorkspaceData[R]
             // Transaction responses already include the exact period/filter
             // summary used by Analytics. Reuse it without refetching or copying
-            // transaction rows into another cache entry. Cursors affect history only.
+            // transaction rows into another cache entry.
             if (request.resource === "transactions") {
                 const activityKey = workspaceQueryKey(
                     userId,

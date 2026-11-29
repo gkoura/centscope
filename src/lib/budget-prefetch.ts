@@ -10,13 +10,12 @@ export function budgetDetailRequest(
     budgetId: string,
     cadence: BudgetCadence,
     date: string,
-    mode: BudgetMode,
-    page = 0
+    mode: BudgetMode
 ): WorkspaceRequest & { resource: "budgetTransactions" } {
     return {
         resource: "budgetTransactions",
         accountId,
-        query: { budgetId, cadence, date, mode, page: String(page) },
+        query: { budgetId, cadence, date, mode },
     }
 }
 

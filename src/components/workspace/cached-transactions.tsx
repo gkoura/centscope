@@ -10,11 +10,6 @@ import { PeriodControls } from "@/components/workspace/period-controls"
 import { TransactionControls } from "@/components/workspace/transaction-controls"
 import { BulkTransactionFeed } from "@/components/workspace/bulk-transaction-feed"
 import { TransactionSummary } from "@/components/workspace/transaction-summary"
-import { TransactionPageSize } from "./transaction-page-size"
-import {
-    transactionPagination,
-    transactionPageSizeQuery,
-} from "@/lib/transaction-pagination"
 import { Button } from "@/components/ui/button"
 import {
     Empty,
@@ -24,7 +19,7 @@ import {
     EmptyMedia,
     EmptyContent,
 } from "@/components/ui/empty"
-import { ReceiptText, ChevronLeft, ChevronRight } from "lucide-react"
+import { ReceiptText } from "lucide-react"
 
 export function CachedTransactions({
     accountId: id,
@@ -64,9 +59,6 @@ export function CachedTransactions({
         )
     const { wallets, categories } = reference.data
     const { history, activity, period, filters } = result.data
-    const pagination = transactionPagination(period, query)
-    const { before, after } = pagination
-    const paginationQuery = transactionPageSizeQuery(pagination)
     const base = `/dashboard/accounts/${id}/transactions`
     const filterQuery = Object.fromEntries(
         Object.entries(filters).filter(([, value]) => value)
@@ -74,14 +66,12 @@ export function CachedTransactions({
     const currentQuery = {
         ...filterQuery,
         ...periodQuery(period),
-        ...paginationQuery,
     }
     if (period.view !== "custom") {
         delete currentQuery.from
         delete currentQuery.to
     }
-    const pageHref = (cursor?: { before?: string; after?: string }) =>
-        `${base}?${new URLSearchParams({ ...currentQuery, ...cursor })}`
+    const returnTo = `${base}?${new URLSearchParams(currentQuery)}`
     const selectedFilters = Boolean(
         filters.q ||
         filters.wallet ||
@@ -113,7 +103,6 @@ export function CachedTransactions({
                     accountId={id}
                     period={period}
                     filters={filters}
-                    paginationQuery={paginationQuery}
                     wallets={wallets}
                     categories={categories}
                     onSelectTransactions={
@@ -127,37 +116,20 @@ export function CachedTransactions({
                     }
                 />
             </div>
-            <TransactionPageSize
-                basePath={base}
-                query={currentQuery}
-                pagination={pagination}
-                shown={history.transactions.length}
-                total={activity.count}
-            />
             {history.transactions.length ? (
                 <section aria-label="Transaction history">
                     <div className="sr-only">
-                        <h2>
-                            {pagination.unpaginated
-                                ? "All transactions"
-                                : "Transactions"}
-                        </h2>
+                        <h2>All transactions</h2>
                     </div>
                     <BulkTransactionFeed
-                        key={pageHref({
-                            ...(before ? { before } : {}),
-                            ...(after ? { after } : {}),
-                        })}
+                        key={returnTo}
                         wallets={wallets}
                         categories={categories}
                         accountId={id}
                         selecting={selecting}
                         onSelectingChange={setSelecting}
                         transactions={history.transactions}
-                        returnTo={pageHref({
-                            ...(before ? { before } : {}),
-                            ...(after ? { after } : {}),
-                        })}
+                        returnTo={returnTo}
                     />
                 </section>
             ) : (
@@ -185,7 +157,7 @@ export function CachedTransactions({
                                 <Link
                                     href={
                                         selectedFilters
-                                            ? `${base}?${new URLSearchParams({ ...periodQuery(period), ...paginationQuery })}`
+                                            ? `${base}?${new URLSearchParams({ ...periodQuery(period) })}`
                                             : base
                                     }
                                     scroll={false}
@@ -199,57 +171,6 @@ export function CachedTransactions({
                     </EmptyContent>
                 </Empty>
             )}
-            {!pagination.unpaginated &&
-                (history.previousCursor ||
-                    history.nextCursor ||
-                    before ||
-                    after) && (
-                    <nav
-                        aria-label="Transaction pages"
-                        className="flex items-center justify-between gap-3 border-t pt-5"
-                    >
-                        <Button
-                            variant="outline"
-                            disabled={!history.previousCursor}
-                            nativeButton={!history.previousCursor}
-                            render={
-                                history.previousCursor ? (
-                                    <Link
-                                        href={pageHref({
-                                            after: history.previousCursor,
-                                        })}
-                                    />
-                                ) : undefined
-                            }
-                        >
-                            <ChevronLeft data-icon="inline-start" />
-                            Newer
-                        </Button>
-                        <Link
-                            href={pageHref()}
-                            className="text-xs text-muted-foreground"
-                        >
-                            First page
-                        </Link>
-                        <Button
-                            variant="outline"
-                            disabled={!history.nextCursor}
-                            nativeButton={!history.nextCursor}
-                            render={
-                                history.nextCursor ? (
-                                    <Link
-                                        href={pageHref({
-                                            before: history.nextCursor,
-                                        })}
-                                    />
-                                ) : undefined
-                            }
-                        >
-                            Older
-                            <ChevronRight data-icon="inline-end" />
-                        </Button>
-                    </nav>
-                )}
         </div>
     )
 }

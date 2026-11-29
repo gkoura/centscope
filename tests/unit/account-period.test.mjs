@@ -68,7 +68,7 @@ test("new entries use a date inside the selected period", () => {
         "2027-01-01"
     )
 })
-test("return links remain within the same account transaction list", () => {
+test("return links remain within the same account transaction, budget or analytics workspace", () => {
     const base = "/dashboard/accounts/a/transactions"
     assert.equal(
         transactionReturnPath(base + "?view=year&year=2025", "a"),
@@ -86,6 +86,19 @@ test("return links remain within the same account transaction list", () => {
         transactionReturnPath(null, "a", "2024-02-29"),
         base + "?view=month&month=2024-02"
     )
+    for (const page of ["budgets", "analytics"]) {
+        const path = `/dashboard/accounts/a/${page}`
+        assert.equal(transactionReturnPath(path, "a"), path)
+        assert.equal(
+            transactionReturnPath(path + "?mode=smoothed", "a"),
+            path + "?mode=smoothed"
+        )
+        assert.equal(
+            transactionReturnPath(`/dashboard/accounts/b/${page}`, "a"),
+            base
+        )
+        assert.equal(transactionReturnPath(path + "/../wallets", "a"), base)
+    }
 })
 
 test("account view links preserve the period and leave filters behind", () => {

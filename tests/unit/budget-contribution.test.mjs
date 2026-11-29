@@ -123,7 +123,7 @@ test("Cross-month weeks sum partial allocations and cross-year totals conserve t
     )
 })
 
-test("Detail cache keys normalize periods while separating budget, page, mode and account", () => {
+test("Detail cache keys normalize periods while separating budget, mode and account", () => {
     const request = (query = {}, accountId = "a") =>
         canonicalWorkspaceRequest(
             {
@@ -145,9 +145,9 @@ test("Detail cache keys normalize periods while separating budget, page, mode an
     for (const query of [
         { budgetId: "two" },
         { mode: "smoothed" },
-        { page: "1" },
         { date: "2024-03-01" },
     ])
         assert.notDeepEqual(request(), request(query))
     assert.notDeepEqual(request(), request({}, "b"))
+    assert.deepEqual(request(), request({ page: "8", grouped: "true" }))
 })

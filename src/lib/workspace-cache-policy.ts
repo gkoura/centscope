@@ -8,13 +8,8 @@ import {
     type TransactionQuery,
 } from "./transaction-filters.ts"
 import { resolveAccountPeriod, periodQuery } from "./account-period.ts"
-import {
-    transactionPagination,
-    transactionPageSizeQuery,
-} from "./transaction-pagination.ts"
-
-// v11 separates transaction page sizes and retires paginated short-range snapshots.
-export const WORKSPACE_CACHE_VERSION = 11
+// v12 retires paginated snapshots and adds full transaction cards to budget details.
+export const WORKSPACE_CACHE_VERSION = 12
 export const WORKSPACE_CACHE_MAX_AGE = 24 * 60 * 60 * 1000
 export const WORKSPACE_CACHE_MAX_BYTES = 20 * 1024 * 1024
 export const WORKSPACE_CACHE_MAX_QUERIES = 60
@@ -70,12 +65,6 @@ export function canonicalWorkspaceRequest(
         }
         if (values.wallet)
             values.wallet = String(values.wallet).split(",").sort().join(",")
-        if (resource === "transactions") {
-            const pagination = transactionPagination(period, query)
-            Object.assign(values, transactionPageSizeQuery(pagination))
-            if (pagination.before) values.before = pagination.before
-            if (pagination.after) values.after = pagination.after
-        }
     } else if (resource === "pendingPayments") {
         values = { day: today }
     } else if (
@@ -117,20 +106,12 @@ export function canonicalWorkspaceRequest(
             mode: query.mode === "smoothed" ? "smoothed" : "actual",
         }
         if (resource === "budgetTransactions") {
-            values.format = "category-groups-v1"
+            values.format = "transaction-cards-v1"
             if (query.scope === "month") values.scope = "month"
-            if (query.grouped === "true") values.grouped = "true"
             values.budgetId =
                 typeof query.budgetId === "string"
                     ? query.budgetId.slice(0, 128)
                     : ""
-            const page = Number(query.page ?? 0)
-            values.page = String(
-                Number.isSafeInteger(page) && page >= 0 && page <= 10000
-                    ? page
-                    : 0
-            )
-            if (query.grouped === "true") values.page = "0"
         }
     } else if (resource === "balanceHistory" || resource === "analysis") {
         values = {

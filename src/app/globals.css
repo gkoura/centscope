@@ -1373,7 +1373,9 @@ html:has(.app-shell) {
     .transactions-page {
         position: relative;
     }
-    .transaction-page-heading {
+    /* Reserve heading space until the balance row is available. */
+    .transactions-page:has(> .transaction-workspace)
+        > .transaction-page-heading {
         position: absolute;
         top: 23px;
         left: 32px;

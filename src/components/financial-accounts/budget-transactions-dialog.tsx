@@ -1,6 +1,7 @@
 "use client"
 import { CategoryIcon } from "./category-icon"
 import { useId, useState } from "react"
+import { usePathname, useSearchParams } from "next/navigation"
 import {
     Dialog,
     DialogContent,
@@ -19,6 +20,8 @@ import type { WorkspaceData } from "@/lib/workspace-data"
 import { currencySymbol } from "@/lib/currency"
 import type { BudgetCadence } from "@/lib/budget-period"
 import type { BudgetMode } from "@/lib/budget-contribution"
+import { TransactionFeed } from "@/components/workspace/transaction-feed"
+import { centsMoney, moneyCents } from "@/lib/expense-spread"
 function money(amount: string, currency: string) {
     return `${Number(amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol(currency)}`
 }
@@ -39,7 +42,9 @@ export function BudgetTransactionsDialog({
     onClose: () => void
     scope?: "budget" | "month"
 }) {
-    const [page, setPage] = useState(0)
+    const pathname = usePathname()
+    const searchParams = useSearchParams()
+    const returnTo = `${pathname}${searchParams.size ? `?${searchParams}` : ""}`
     const [grouped, setGrouped] = useState(false)
     const groupedId = useId()
     const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
@@ -56,13 +61,11 @@ export function BudgetTransactionsDialog({
         budgetId,
         cadence,
         date,
-        mode,
-        page
+        mode
     )
     const result = useWorkspaceQuery("budgetTransactions", accountId, {
         ...request.query,
         ...(scope === "month" ? { scope } : {}),
-        ...(grouped ? { grouped: "true" } : {}),
     })
     const data = result.error?.status === 410 ? undefined : result.data
     const groups =
@@ -94,7 +97,6 @@ export function BudgetTransactionsDialog({
                         checked={grouped}
                         onCheckedChange={(value) => {
                             setGrouped(value)
-                            setPage(0)
                             setCollapsed(new Set())
                         }}
                     />
@@ -219,7 +221,7 @@ export function BudgetTransactionsDialog({
                                                     </span>
                                                 </span>
                                             </summary>
-                                            <div className="flex flex-col gap-2 border-t p-3">
+                                            <div className="flex flex-col gap-2 border-t p-2">
                                                 {group.subgroups.map(
                                                     (subgroup) => (
                                                         <details
@@ -262,8 +264,15 @@ export function BudgetTransactionsDialog({
                                                                     </span>
                                                                 </span>
                                                             </summary>
-                                                            <div className="border-t px-3">
+                                                            <div className="border-t py-3">
                                                                 <BudgetTransactionList
+                                                                    accountId={
+                                                                        accountId
+                                                                    }
+                                                                    returnTo={
+                                                                        returnTo
+                                                                    }
+                                                                    mode={mode}
                                                                     rows={
                                                                         subgroup.rows
                                                                     }
@@ -281,6 +290,9 @@ export function BudgetTransactionsDialog({
                                 </div>
                             ) : (
                                 <BudgetTransactionList
+                                    accountId={accountId}
+                                    returnTo={returnTo}
+                                    mode={mode}
                                     rows={data.transactions}
                                     currency={data.currency}
                                 />
@@ -292,36 +304,6 @@ export function BudgetTransactionsDialog({
                                 </p>
                             )}
                         </div>
-                        {!grouped && data.count > data.pageSize && (
-                            <div className="flex items-center justify-between gap-2 border-t pt-3">
-                                <Button
-                                    variant="outline"
-                                    className="min-h-11"
-                                    disabled={page === 0}
-                                    onClick={() => setPage((p) => p - 1)}
-                                >
-                                    Previous
-                                </Button>
-                                <span className="text-xs text-muted-foreground">
-                                    {page * data.pageSize + 1}–
-                                    {Math.min(
-                                        (page + 1) * data.pageSize,
-                                        data.count
-                                    )}{" "}
-                                    of {data.count}
-                                </span>
-                                <Button
-                                    variant="outline"
-                                    className="min-h-11"
-                                    disabled={
-                                        (page + 1) * data.pageSize >= data.count
-                                    }
-                                    onClick={() => setPage((p) => p + 1)}
-                                >
-                                    Next
-                                </Button>
-                            </div>
-                        )}
                     </>
                 )}
             </DialogContent>
@@ -330,45 +312,44 @@ export function BudgetTransactionsDialog({
 }
 
 function BudgetTransactionList({
+    accountId,
+    returnTo,
+    mode,
     rows,
     currency,
 }: {
+    accountId: string
+    returnTo: string
+    mode: BudgetMode
     rows: WorkspaceData["budgetTransactions"]["transactions"]
     currency: string
 }) {
     return (
-        <ul className="divide-y">
-            {rows.map((row) => (
-                <li key={row.id} className="grid gap-2 py-4 pr-2">
-                    <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                            <p className="font-medium wrap-break-word">
-                                {row.name}
-                            </p>
-                            <p className="mt-1 text-xs wrap-break-word text-muted-foreground">
-                                {row.wallet} ·{" "}
-                                <CategoryIcon
-                                    iconKey={row.categoryIconKey}
-                                    parentIconKey={row.parentCategoryIconKey}
-                                    className="mr-1 inline-block size-3 align-middle"
-                                />
-                                {row.category}
-                            </p>
-                        </div>
-                        <span className="shrink-0 font-semibold tabular-nums">
-                            {money(row.contribution, currency)}
-                        </span>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
+        <TransactionFeed
+            accountId={accountId}
+            transactions={rows}
+            returnTo={returnTo}
+            getAmount={
+                mode === "smoothed"
+                    ? (row) => centsMoney(-moneyCents(row.contribution))
+                    : undefined
+            }
+            amountLabel={mode === "smoothed" ? "Allocated" : undefined}
+            renderDetails={(row) => (
+                <div className="rounded-xl bg-muted p-4 text-sm">
+                    <p className="font-medium">
+                        Budget contribution {money(row.contribution, currency)}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
                         Paid {row.paidOn} · Original payment{" "}
                         {money(row.originalAmount, currency)}
                     </p>
                     {row.allocations.length > 0 && (
-                        <details className="text-xs">
+                        <details className="mt-2 text-xs">
                             <summary className="min-h-8 cursor-pointer py-2 font-medium text-primary">
                                 Allocation details
                             </summary>
-                            <ul className="flex flex-col gap-2 rounded-lg bg-muted p-3">
+                            <ul className="flex flex-col gap-2 py-2">
                                 {row.allocations.map((part) => (
                                     <li key={part.month}>
                                         {part.month}:{" "}
@@ -386,8 +367,8 @@ function BudgetTransactionList({
                             </ul>
                         </details>
                     )}
-                </li>
-            ))}
-        </ul>
+                </div>
+            )}
+        />
     )
 }

@@ -67,7 +67,6 @@ export function TransactionControls({
     wallets,
     categories,
     onSelectTransactions,
-    paginationQuery = {},
 }: {
     accountId: string
     period: AccountPeriod
@@ -75,7 +74,6 @@ export function TransactionControls({
     wallets: { id: string; name: string; currency: string }[]
     categories: CategoryChoice[]
     onSelectTransactions?: () => void
-    paginationQuery?: Record<string, string>
 }) {
     const [open, setOpen] = useState(false),
         [exportOpen, setExportOpen] = useState(false),
@@ -98,7 +96,6 @@ export function TransactionControls({
     ].filter(Boolean).length
     const current = new URLSearchParams({
         ...periodQuery(period),
-        ...paginationQuery,
         ...Object.fromEntries(
             Object.entries(filters).filter(
                 ([key, value]) => value && key !== "from" && key !== "to"
@@ -109,7 +106,6 @@ export function TransactionControls({
     function navigate(form: HTMLFormElement, searchOnly = false) {
         const next = new URLSearchParams({
             ...periodQuery(period),
-            ...paginationQuery,
         })
         if (searchOnly)
             for (const key of ["type", "status", "wallet", "category"]) {
@@ -427,7 +423,7 @@ export function TransactionControls({
                             : ""}
                     </span>
                     <Link
-                        href={`${base}?${new URLSearchParams({ ...periodQuery(period), ...paginationQuery })}`}
+                        href={`${base}?${new URLSearchParams(periodQuery(period))}`}
                         scroll={false}
                         className="font-medium text-primary"
                     >
