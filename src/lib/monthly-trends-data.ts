@@ -1,3 +1,4 @@
+import { groupLedgerTransactions } from "@/lib/group-ledger-transactions"
 import "server-only"
 import { prisma } from "@/lib/prisma"
 import { financialAccess } from "@/lib/financial-access"
@@ -73,6 +74,7 @@ export async function getOwnedMonthlyTrends(
                     },
                     transaction: {
                         select: {
+                            id: true,
                             type: true,
                             occurredAt: true,
                             expenseSpread: {
@@ -101,14 +103,16 @@ export async function getOwnedMonthlyTrends(
         ],
         { isolationLevel: "RepeatableRead" }
     )
-    const rows: TrendEntry[] = entries.map((entry) => ({
-        type: entry.transaction.type as "INCOME" | "EXPENSE",
-        amount: entry.amount.toFixed(2),
-        currency: entry.accountWallet.wallet.currency,
-        month: entry.transaction.occurredAt.toISOString().slice(0, 7),
-        categoryId: entry.categoryId,
-        spread: entry.transaction.expenseSpread,
-    }))
+    const rows: TrendEntry[] = groupLedgerTransactions(entries).map(
+        (entry) => ({
+            type: entry.transaction.type as "INCOME" | "EXPENSE",
+            amount: entry.amount.toFixed(2),
+            currency: entry.accountWallet.wallet.currency,
+            month: entry.transaction.occurredAt.toISOString().slice(0, 7),
+            categoryId: entry.categoryId,
+            spread: entry.transaction.expenseSpread,
+        })
+    )
     const bounds =
         rolling ?? trendBounds(rows, new Date().toISOString().slice(0, 7))
     return {

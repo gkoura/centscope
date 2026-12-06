@@ -107,6 +107,7 @@ function fixture() {
         spreadMonthOffset: 0,
         stoppedAt: null,
     }
+    rule.allocations = [{ accountWalletId: "bank", amount: rule.amount }]
     const wallet = {
         id: "bank",
         walletId: "bank-wallet",
@@ -173,7 +174,12 @@ function fixture() {
             updateMany: async (args) => writes.transactions.push(args),
             deleteMany: async (args) => writes.deletes.push(args),
         },
-        accountWallet: { findFirst: async () => wallet },
+        $queryRaw: async () => [],
+        accountWallet: {
+            findFirst: async () => wallet,
+            findMany: async ({ where }) =>
+                where.id.in.map((id) => ({ ...wallet, id, walletId: id })),
+        },
         category: {
             findFirst: async () => category,
         },
@@ -231,7 +237,7 @@ function fixture() {
             "actor",
             "owner"
         )
-    return { rows, rule, category, writes, input, save }
+    return { rows, rule, category, wallet, tx, writes, input, save }
 }
 
 test("ALL adds relative spreads to pre-generated copies and the template without posting pending copies", async () => {
@@ -456,6 +462,19 @@ function endingFixture(type = "EXPENSE") {
         spreadMonthCount: null,
         spreadMonthOffset: 0,
     }
+    rule.allocations =
+        type === "TRANSFER"
+            ? []
+            : [
+                  {
+                      accountWalletId: "bank",
+                      amount: rule.amount,
+                      accountWallet: {
+                          ...wallet("bank"),
+                          financialAccountId: "account",
+                      },
+                  },
+              ]
     const rows = new Map(),
         slots = new Map(),
         audits = [],
@@ -630,7 +649,10 @@ function endingFixture(type = "EXPENSE") {
         Object.assign(row, data)
         row.version = version + data.version.increment
     }
-    tx.accountWallet = { findFirst: async ({ where }) => wallet(where.id) }
+    tx.accountWallet = {
+        findFirst: async ({ where }) => wallet(where.id),
+        findMany: async ({ where }) => where.id.in.map((id) => wallet(id)),
+    }
     tx.category = { findFirst: async () => rule.category }
     tx.ledgerEntry.update = async ({ where, data }) => {
         for (const row of rows.values()) {
@@ -838,4 +860,109 @@ test("individual ending saves reject stale rules, unavailable accounts and inval
         assert.equal(f.writes.length, 0)
         assert.equal(f.audits.length, 0)
     }
+})
+
+function splitFixture() {
+    const f = fixture()
+    for (const [index, row] of f.rows.entries()) {
+        row.entries[0].amount = new Prisma.Decimal(index === 2 ? "-25" : "-20")
+        row.entries.push({
+            ...row.entries[0],
+            accountWalletId: "cash",
+            amount: new Prisma.Decimal(index === 2 ? "-14.99" : "-13.99"),
+            accountWallet: { ...f.wallet, id: "cash", walletId: "cash" },
+        })
+    }
+    f.tx.ledgerEntry.deleteMany = async (args) =>
+        f.writes.ledger.push({ delete: args })
+    f.tx.ledgerEntry.createMany = async (args) =>
+        f.writes.ledger.push({ create: args })
+    return f
+}
+test("split series name edits preserve occurrence breakdown overrides", async () => {
+    const f = splitFixture()
+    await f.save(
+        f.input(0, {
+            name: "Renamed",
+            amount: "33.99",
+            allocations: [
+                { accountWalletId: "bank", amount: "20" },
+                { accountWalletId: "cash", amount: "13.99" },
+            ],
+        })
+    )
+    assert.deepEqual(f.writes.ledger, [])
+    assert.equal(f.writes.rules[0].allocations, undefined)
+    assert.equal(f.writes.audits[2].snapshot.after.amount, "-39.99")
+    assert.deepEqual(
+        f.writes.audits[2].snapshot.after.allocations.map((e) => e.amount),
+        ["25.00", "14.99"]
+    )
+    assert.equal(f.writes.transactions[0].data.status, undefined)
+})
+test("changing a split replaces its complete allocation field across FUTURE and updates the template", async () => {
+    const f = splitFixture()
+    const allocations = [
+        { accountWalletId: "bank", amount: "30.00" },
+        { accountWalletId: "cash", amount: "3.99" },
+    ]
+    await f.save(
+        f.input(1, { editScope: "FUTURE", amount: "33.99", allocations }),
+        1
+    )
+    const entries = f.writes.ledger.find((e) => e.create).create.data
+    assert.equal(entries.length, 4)
+    assert.ok(entries.every((e) => e.transactionId !== f.rows[0].id))
+    assert.deepEqual(
+        entries.map((e) => e.amount.toFixed(2)),
+        ["-30.00", "-3.99", "-30.00", "-3.99"]
+    )
+    assert.equal(f.writes.rules[0].amount, "33.99")
+    assert.deepEqual(f.writes.rules[0].allocations.create, allocations)
+    assert.equal(f.writes.transactions[0].data.status, undefined)
+})
+test("recurrence generation prepares one Pending transaction containing every template allocation", async () => {
+    const f = endingFixture("INCOME")
+    f.rule.allocations = [
+        { ...f.rule.allocations[0], amount: new Prisma.Decimal("10") },
+        {
+            accountWalletId: "cash",
+            amount: new Prisma.Decimal("2.34"),
+            accountWallet: { ...f.rule.source, id: "cash", walletId: "cash" },
+        },
+    ]
+    await f.save({ endsOn: "2026-03-31", endAfter: null })
+    await f.save({ endsOn: "2026-08-31", endAfter: null })
+    const generated = [...f.rows.values()].filter(
+        (row) => row.id.startsWith("saved-") === false
+    )
+    assert.equal(generated.length, 2)
+    for (const row of generated) {
+        assert.equal(row.status, "PENDING")
+        assert.deepEqual(
+            row.entries.map((e) => e.amount.toFixed(2)),
+            ["10.00", "2.34"]
+        )
+    }
+})
+
+test("an unavailable extra template wallet pauses recurrence without generating partial payments", async () => {
+    const f = endingFixture("INCOME")
+    f.rule.allocations = [
+        { ...f.rule.allocations[0], amount: new Prisma.Decimal("10") },
+        {
+            accountWalletId: "cash",
+            amount: new Prisma.Decimal("2.34"),
+            accountWallet: {
+                ...f.rule.source,
+                id: "cash",
+                archivedAt: new Date(),
+            },
+        },
+    ]
+    await f.save({ endsOn: "2026-03-31", endAfter: null })
+    const before = f.rows.size
+    await f.save({ endsOn: "2026-08-31", endAfter: null })
+    assert.equal(f.rows.size, before)
+    assert.ok(f.rule.pausedAt)
 })

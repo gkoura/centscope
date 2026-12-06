@@ -208,6 +208,11 @@ erDiagram
         DateTime createdAt
         DateTime updatedAt
     }
+    RecurrenceAllocation {
+        String ruleId PK, FK
+        String accountWalletId PK, FK
+        Decimal amount
+    }
     RecurrenceOccurrence {
         String id PK
         String ruleId FK
@@ -243,6 +248,8 @@ erDiagram
     AccountWallet ||..o{ RecurrenceRule : "source"
     AccountWallet |o..o{ RecurrenceRule : "destination"
     Category |o..o{ RecurrenceRule : "category"
+    RecurrenceRule ||..o{ RecurrenceAllocation : "rule"
+    AccountWallet ||..o{ RecurrenceAllocation : "accountWallet"
     RecurrenceRule ||..o{ RecurrenceOccurrence : "rule"
     Transaction |o..o| RecurrenceOccurrence : "transaction"
     Transaction |o..o{ TransactionChange : "transaction"

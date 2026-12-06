@@ -9,6 +9,11 @@ import {
 } from "./recurrence-input.ts"
 import { validSpread, type ExpenseSpread } from "./expense-spread.ts"
 import { normalizeDecimalInput } from "./decimal-input.ts"
+import {
+    normalizeAllocations,
+    allocationTotal,
+    type TransactionAllocation,
+} from "./transaction-allocations.ts"
 export const transactionTypes = [
     { value: "EXPENSE", label: "Expense" },
     { value: "INCOME", label: "Income" },
@@ -22,6 +27,7 @@ export type TransactionInput = {
     type: "EXPENSE" | "INCOME"
     name: string
     amount: string
+    allocations?: TransactionAllocation[]
     date: string
     status: "POSTED" | "PENDING"
     repeat?: RepeatInput | null
@@ -152,11 +158,29 @@ export function validateTransactionInput(
         (!Number.isSafeInteger(expectedRuleVersion) || expectedRuleVersion < 1)
     )
         errors.editScope = "Reload this series before editing."
+    let allocations: TransactionAllocation[] | undefined
+    if (form.has("allocations")) {
+        try {
+            allocations = normalizeAllocations(
+                JSON.parse(text(form, "allocations"))
+            )
+            values.accountWalletId = allocations[0].accountWalletId
+            amount = allocationTotal(allocations)
+            delete errors.accountWalletId
+            delete errors.amount
+        } catch (error) {
+            errors.allocations =
+                error instanceof Error
+                    ? error.message
+                    : "Check the wallet amounts."
+        }
+    }
     if (Object.keys(errors).length) return { errors }
     return {
         data: {
             ...values,
             amount,
+            ...(allocations ? { allocations } : {}),
             ...(spread ? { spread } : {}),
             ...(scope !== "ONLY" && form.get("applySpreadToSeries") === "on"
                 ? { applySpreadToSeries: true }

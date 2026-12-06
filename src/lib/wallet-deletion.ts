@@ -15,7 +15,10 @@ import type {
 } from "@/lib/wallet-deletion-input"
 
 export class WalletDeletionError extends Error {}
-type Db = Pick<Prisma.TransactionClient, "accountWallet" | "transaction">
+type Db = Pick<
+    Prisma.TransactionClient,
+    "accountWallet" | "transaction" | "recurrenceRule"
+>
 async function resolveScope(
     db: Db,
     input: WalletDeletionReference,
@@ -77,6 +80,23 @@ async function resolveScope(
     return allocation
 }
 async function loadTransactions(db: Db, walletId: string, userId: string) {
+    const splitRule = await db.recurrenceRule.findFirst({
+        where: {
+            type: { in: ["EXPENSE", "INCOME"] },
+            stoppedAt: null,
+            allocations: { some: { accountWallet: { walletId } } },
+            AND: {
+                allocations: {
+                    some: { accountWallet: { walletId: { not: walletId } } },
+                },
+            },
+        },
+        select: { name: true },
+    })
+    if (splitRule)
+        throw new WalletDeletionError(
+            `This wallet is used by the split recurring template “${splitRule.name}”. Edit or stop that template before deleting this wallet.`
+        )
     const total = await db.transaction.count({
         where: { entries: { some: { accountWallet: { walletId } } } },
     })
@@ -104,6 +124,15 @@ async function loadTransactions(db: Db, walletId: string, userId: string) {
         },
         orderBy: { id: "asc" },
     })
+    const split = rows.find(
+        (row) =>
+            (row.type === "EXPENSE" || row.type === "INCOME") &&
+            row.entries.length > 1
+    )
+    if (split)
+        throw new WalletDeletionError(
+            `This wallet is used by the split transaction “${split.name}”. Edit or delete that transaction before deleting this wallet.`
+        )
     if (
         rows.length !== total ||
         rows.some(

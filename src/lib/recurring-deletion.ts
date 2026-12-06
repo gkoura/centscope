@@ -1,3 +1,4 @@
+import { signedEntryTotal } from "@/lib/expense-income-core"
 import "server-only"
 import {
     accessibleAccount,
@@ -85,7 +86,7 @@ async function loadSelection(
         if (row.type === "TRANSFER") transferLegs(row.entries)
         else if (
             !["EXPENSE", "INCOME"].includes(row.type) ||
-            row.entries.length !== 1 ||
+            !row.entries.length ||
             row.entries[0].financialAccountId !== input.financialAccountId
         )
             throw new RecurrenceError("An affected transaction is unavailable.")
@@ -291,7 +292,10 @@ export async function deleteRecurringSelection(
                 date: row.occurredAt.toISOString().slice(0, 10),
                 version: row.version,
                 notes: row.notes,
-                amount: e.amount.toFixed(2),
+                amount:
+                    row.type === "TRANSFER"
+                        ? e.amount.toFixed(2)
+                        : signedEntryTotal(row.entries),
                 currency: e.accountWallet.wallet.currency,
                 accountWalletId: e.accountWalletId,
                 walletName: e.accountWallet.wallet.name,

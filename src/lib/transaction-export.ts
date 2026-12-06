@@ -17,9 +17,17 @@ export const transactionExportColumns = [
     "spread_month_count",
     "recurring_series_id",
     "transaction_id",
+    "total_amount",
+    "wallet_allocations",
 ] as const
 
 export type ExportTransaction = {
+    totalAmount?: string
+    walletAllocations?: {
+        walletName: string
+        amount: string
+        currency: string
+    }[]
     id: string
     date: string
     name: string
@@ -70,10 +78,25 @@ export function transactionCsvRow(row: ExportTransaction) {
         row.expenseSpread?.monthCount.toString() ?? "",
         row.occurrence?.ruleId ?? "",
         row.id,
+        source?.amount ??
+            (row.type === "EXPENSE"
+                ? (row.totalAmount ?? row.amount).replace(/^-/, "")
+                : (row.totalAmount ?? row.amount)),
+        row.walletAllocations && row.walletAllocations.length > 1
+            ? JSON.stringify(
+                  row.walletAllocations.map((e) => ({
+                      wallet: e.walletName,
+                      amount: e.amount,
+                      currency: e.currency,
+                  }))
+              )
+            : "",
     ]
     return (
         cells
-            .map((cell, index) => csvCell(cell, ![3, 11, 14].includes(index)))
+            .map((cell, index) =>
+                csvCell(cell, ![3, 11, 14, 17].includes(index))
+            )
             .join(",") + "\r\n"
     )
 }

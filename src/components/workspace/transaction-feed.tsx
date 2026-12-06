@@ -301,6 +301,17 @@ export function TransactionFeed<T extends Transaction>({
                                                         ? "Between wallets"
                                                         : `${transaction.type === "INCOME" ? "+" : ""}${formatWalletMoney(getAmount?.(transaction) ?? transaction.amount, transaction.currency)}`}
                                                 </span>
+                                                {transaction.isSplit &&
+                                                    transaction.amount !==
+                                                        transaction.totalAmount && (
+                                                        <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                                                            {formatWalletMoney(
+                                                                transaction.totalAmount,
+                                                                transaction.currency
+                                                            )}{" "}
+                                                            total
+                                                        </span>
+                                                    )}
                                                 {amountLabel && (
                                                     <span className="mt-0.5 block text-[10px] text-muted-foreground">
                                                         {amountLabel}
@@ -349,7 +360,7 @@ export function TransactionFeed<T extends Transaction>({
                             >
                                 {selected.type === "INCOME" ? "+" : ""}
                                 {formatWalletMoney(
-                                    selected.amount,
+                                    selected.totalAmount,
                                     selected.currency
                                 )}
                             </p>
@@ -393,6 +404,41 @@ export function TransactionFeed<T extends Transaction>({
                                     </Badge>
                                 )}
                             </div>
+                            {selected.isSplit && (
+                                <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+                                    <p className="font-medium">
+                                        Wallet breakdown
+                                    </p>
+                                    {selected.walletAllocations.map(
+                                        (allocation) => (
+                                            <div
+                                                key={allocation.accountWalletId}
+                                                className="flex justify-between gap-3"
+                                            >
+                                                <span className="min-w-0 wrap-anywhere">
+                                                    {allocation.walletName}
+                                                </span>
+                                                <span className="shrink-0 tabular-nums">
+                                                    {formatWalletMoney(
+                                                        allocation.amount,
+                                                        allocation.currency
+                                                    )}
+                                                </span>
+                                            </div>
+                                        )
+                                    )}
+                                    {selected.amount !==
+                                        selected.totalAmount && (
+                                        <p className="text-xs text-muted-foreground">
+                                            {formatWalletMoney(
+                                                selected.amount,
+                                                selected.currency
+                                            )}{" "}
+                                            in selected wallets
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                             {selected.category && (
                                 <p className="text-sm text-muted-foreground">
                                     <CategoryIcon

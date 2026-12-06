@@ -11,7 +11,7 @@ export const budgetQueries=[];
 export const prisma={$transaction:async fn=>fn({
     transaction:{findMany:async query=>{queries.push(query);return query.take===undefined?rows:rows.slice(0,query.take);}},
     recurringBudget:{findFirst:async query=>({id:"budget",name:"Fixture budget",currency:"EUR",recurrence:"MONTHLY",allCategories:true,includeUncategorized:true,categorySelections:[]})},
-    ledgerEntry:{findMany:async query=>{budgetQueries.push(query);return rows.map(transaction=>({...transaction.entries[0],transaction}));}}
+    ledgerEntry:{findMany:async query=>{budgetQueries.push(query);return rows.flatMap(transaction=>transaction.entries.map(entry=>({...entry,transaction})));}}
 })};`
 const database = `data:text/javascript,${encodeURIComponent(source)}`
 const stubs = {
@@ -23,7 +23,8 @@ const stubs = {
     "@/lib/recurrence-engine":
         "export const createRuleForTransaction=()=>{};export const updateSeries=()=>{};export const updateRuleSchedule=()=>{};export const ruleInput=()=>({});export const repeatEndingChanged=()=>false;",
     "@/lib/recurring-deletion": "export const deleteRecurringSelection=()=>{};",
-    "@/lib/transfer-core": "export const movementInclude={};",
+    "@/lib/transfer-core":
+        "export const movementInclude={};export const lockAllocations=()=>{};",
     "@/lib/transfers":
         "export const isTransferReference=()=>{};export const deleteOwnedTransfer=()=>{};",
 }
@@ -180,4 +181,78 @@ test("budget details return all contributing cards with matching amounts, permis
     assert.equal(smoothed.transactions[0].date, "2026-10-10")
     assert.equal(smoothed.transactions[0].notes, "Source payment")
     assert.equal(smoothed.transactions[0].occurrence.ruleId, "repeat")
+})
+
+test("split history shows selected shares once and keeps the full authorized breakdown", async () => {
+    const split = {
+        ...rows[0],
+        entries: [
+            { ...rows[0].entries[0], amount: new Prisma.Decimal("-60") },
+            {
+                ...rows[0].entries[0],
+                accountWalletId: "cash",
+                amount: new Prisma.Decimal("-40"),
+                accountWallet: {
+                    ...rows[0].entries[0].accountWallet,
+                    wallet: { ownerId: "owner", name: "Cash", currency: "EUR" },
+                },
+            },
+        ],
+    }
+    mock.reset([split])
+    for (const [wallet, expected] of [
+        ["bank", "-60.00"],
+        ["cash", "-40.00"],
+        ["bank,cash", "-100.00"],
+        [undefined, "-100.00"],
+    ]) {
+        const result = await listOwnedAccountTransactions("account", { wallet })
+        assert.equal(result.transactions.length, 1)
+        const row = result.transactions[0]
+        assert.equal(row.amount, expected)
+        assert.equal(row.totalAmount, "-100.00")
+        assert.equal(row.walletAllocations.length, 2)
+        assert.equal(row.isSplit, true)
+    }
+})
+
+test("split budget details group before spreading and count one transaction", async () => {
+    const split = {
+        ...rows[0],
+        expenseSpread: { startMonth: "2026-11", monthCount: 2 },
+        entries: [
+            { ...rows[0].entries[0], amount: new Prisma.Decimal("-0.01") },
+            {
+                ...rows[0].entries[0],
+                accountWalletId: "cash",
+                amount: new Prisma.Decimal("-0.01"),
+                accountWallet: {
+                    ...rows[0].entries[0].accountWallet,
+                    wallet: { ownerId: "owner", name: "Cash", currency: "EUR" },
+                },
+            },
+        ],
+    }
+    mock.reset([split])
+    const { getBudgetTransactions } =
+        await import("../../src/lib/budget-reading.ts")
+    const november = await getBudgetTransactions(
+        "account",
+        "budget",
+        "2026-11-29",
+        "smoothed"
+    )
+    const december = await getBudgetTransactions(
+        "account",
+        "budget",
+        "2026-12-01",
+        "smoothed"
+    )
+    assert.equal(november.count, 1)
+    assert.equal(december.count, 1)
+    assert.equal(november.total, "0.01")
+    assert.equal(december.total, "0.01")
+    assert.equal(november.transactions[0].originalAmount, "0.02")
+    assert.equal(november.transactions[0].walletAllocations.length, 2)
+    assert.equal(november.transactions[0].allocations.length, 1)
 })

@@ -1,3 +1,4 @@
+import { groupLedgerTransactions } from "@/lib/group-ledger-transactions"
 import "server-only"
 import { budgetComparison, budgetsInSectionOrder } from "@/lib/analytics-charts"
 import { prisma } from "@/lib/prisma"
@@ -145,6 +146,7 @@ export async function getRecurringBudgets(
                     },
                     transaction: {
                         select: {
+                            id: true,
                             occurredAt: true,
                             expenseSpread: {
                                 select: { startMonth: true, monthCount: true },
@@ -156,7 +158,7 @@ export async function getRecurringBudgets(
         ],
         { isolationLevel: "RepeatableRead" }
     )
-    const rows = entries
+    const rows = groupLedgerTransactions(entries)
         .map((e) => ({
             amount: e.amount.negated().toFixed(2),
             categoryId: e.categoryId,
@@ -295,7 +297,7 @@ export async function getBudgetTransactions(
                     { transactionId: "asc" },
                 ],
             })
-            const rows = entries.flatMap((entry) => {
+            const rows = groupLedgerTransactions(entries).flatMap((entry) => {
                 const originalAmount = entry.amount.negated().toFixed(2),
                     paidOn = entry.transaction.occurredAt
                         .toISOString()
@@ -410,6 +412,7 @@ export async function getBudgetComparison(
                     },
                     transaction: {
                         select: {
+                            id: true,
                             occurredAt: true,
                             expenseSpread: {
                                 select: { startMonth: true, monthCount: true },
@@ -433,7 +436,7 @@ export async function getBudgetComparison(
                 categorySelection: selectionOf(plan),
             })
         ),
-        entries.map((entry) => ({
+        groupLedgerTransactions(entries).map((entry) => ({
             amount: entry.amount.negated().toFixed(2),
             paidOn: entry.transaction.occurredAt.toISOString().slice(0, 10),
             categoryId: entry.categoryId,

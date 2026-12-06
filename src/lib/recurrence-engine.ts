@@ -1,3 +1,13 @@
+import {
+    allocationsOf,
+    allocationTotal,
+    entryAllocations,
+} from "@/lib/transaction-allocations"
+import {
+    signedEntryTotal,
+    availableExpenseIncomeEntries,
+} from "@/lib/expense-income-core"
+import { lockAllocations } from "@/lib/transfer-core"
 import "server-only"
 import { sharedAuditContext } from "@/lib/financial-access"
 import { randomUUID } from "node:crypto"
@@ -68,6 +78,7 @@ export async function createRuleForTransaction(
             notes: input.notes,
             sourceId: input.accountWalletId,
             amount: input.amount,
+            allocations: { create: allocationsOf(input) },
             categoryId: input.categoryId,
             frequency: input.repeat.frequency,
             interval: input.repeat.interval,
@@ -103,6 +114,13 @@ export async function generateRule(
     const rule = await tx.recurrenceRule.findFirst({
         where: { id: ruleId, source: { financialAccountId: accountId } },
         include: {
+            allocations: {
+                include: {
+                    accountWallet: {
+                        include: { wallet: true, financialAccount: true },
+                    },
+                },
+            },
             source: { include: { wallet: true, financialAccount: true } },
             destination: { include: { wallet: true, financialAccount: true } },
             category: { include: { parent: true } },
@@ -112,6 +130,17 @@ export async function generateRule(
         return 0
     const ownerId = rule.source.financialAccount.ownerId
     if (
+        (rule.type !== "TRANSFER" &&
+            (!rule.allocations.length ||
+                rule.allocations.some(
+                    (e) =>
+                        e.accountWallet.archivedAt ||
+                        e.accountWallet.wallet.archivedAt ||
+                        e.accountWallet.wallet.ownerId !== ownerId ||
+                        e.accountWallet.financialAccountId !== accountId ||
+                        e.accountWallet.wallet.currency !==
+                            rule.source.wallet.currency
+                ))) ||
         rule.source.archivedAt ||
         rule.source.wallet.archivedAt ||
         rule.source.wallet.ownerId !== ownerId ||
@@ -187,29 +216,36 @@ export async function generateRule(
             })),
         })
         await tx.ledgerEntry.createMany({
-            data: pending.flatMap((row) => [
-                {
-                    transactionId: row.id,
-                    accountWalletId: rule.sourceId,
-                    financialAccountId: rule.source.financialAccountId,
-                    categoryId: rule.categoryId,
-                    amount,
-                },
-                ...(rule.type === "TRANSFER"
+            data: pending.flatMap((row) =>
+                rule.type === "TRANSFER"
                     ? [
                           {
                               transactionId: row.id,
+                              accountWalletId: rule.sourceId,
+                              financialAccountId: accountId,
+                              categoryId: null,
+                              amount,
+                          },
+                          {
+                              transactionId: row.id,
                               accountWalletId: rule.destinationId!,
-                              financialAccountId:
-                                  rule.destination!.financialAccountId,
+                              financialAccountId: accountId,
                               categoryId: null,
                               amount: new Prisma.Decimal(
                                   rule.destinationAmount ?? rule.amount
                               ),
                           },
                       ]
-                    : []),
-            ]),
+                    : rule.allocations.map((e) => ({
+                          transactionId: row.id,
+                          accountWalletId: e.accountWalletId,
+                          financialAccountId: accountId,
+                          categoryId: rule.categoryId,
+                          amount: e.amount.mul(
+                              rule.type === "EXPENSE" ? -1 : 1
+                          ),
+                      }))
+            ),
         })
         await tx.recurrenceOccurrence.createMany({
             data: pending.map((row) => ({
@@ -266,6 +302,14 @@ export async function generateRule(
                                       ).toFixed(2),
                                   },
                               ],
+                          }
+                        : {}),
+                    ...(rule.type !== "TRANSFER"
+                        ? {
+                              allocations: rule.allocations.map((e) => ({
+                                  accountWalletId: e.accountWalletId,
+                                  amount: e.amount.toFixed(2),
+                              })),
                           }
                         : {}),
                     accountWalletId: rule.sourceId,
@@ -494,7 +538,11 @@ export async function updateSeries(
             type: { in: ["EXPENSE", "INCOME"] },
             entries: { some: { financialAccountId: input.financialAccountId } },
         },
-        include: { occurrence: { include: { rule: true } } },
+        include: {
+            occurrence: {
+                include: { rule: { include: { allocations: true } } },
+            },
+        },
     })
     const occurrence = selected?.occurrence,
         rule = occurrence?.rule
@@ -564,12 +612,11 @@ export async function updateSeries(
         rows.some(
             (row) =>
                 !["EXPENSE", "INCOME"].includes(row.type) ||
-                row.entries.length !== 1 ||
-                row.entries[0].financialAccountId !==
-                    input.financialAccountId ||
-                row.entries[0].accountWallet.archivedAt ||
-                row.entries[0].accountWallet.wallet.archivedAt ||
-                row.entries[0].accountWallet.wallet.ownerId !== ownerId ||
+                !availableExpenseIncomeEntries(
+                    row.entries,
+                    input.financialAccountId,
+                    ownerId
+                ) ||
                 row.entries[0].accountWallet.wallet.currency !==
                     wallet.wallet.currency
         )
@@ -577,13 +624,39 @@ export async function updateSeries(
         throw new RecurrenceError(
             "Choose active categories and wallets in the original currency. An affected occurrence may be unavailable."
         )
+    await lockAllocations(tx, [
+        ...rows.flatMap((row) => row.entries.map((e) => e.accountWalletId)),
+        ...allocationsOf(input).map((e) => e.accountWalletId),
+    ])
+    if (allocationsOf(input).length > 1) {
+        const wallets = await tx.accountWallet.findMany({
+            where: {
+                id: { in: allocationsOf(input).map((e) => e.accountWalletId) },
+                financialAccountId: input.financialAccountId,
+                archivedAt: null,
+                wallet: {
+                    ownerId,
+                    archivedAt: null,
+                    currency: wallet.wallet.currency,
+                },
+            },
+            select: { id: true },
+        })
+        if (wallets.length !== allocationsOf(input).length)
+            throw new RecurrenceError(
+                "Choose active wallets in the original currency and account."
+            )
+    }
     const values = (row: (typeof rows)[number]) => ({
         name: row.name,
         type: row.type as TransactionInput["type"],
         status: row.status,
         notes: row.notes,
         date: row.occurredAt.toISOString().slice(0, 10),
-        amount: row.entries[0].amount.abs().toFixed(2),
+        amount: allocationTotal(entryAllocations(row.entries)),
+        ...(row.entries.length > 1
+            ? { allocations: entryAllocations(row.entries) }
+            : {}),
         categoryId: row.entries[0].categoryId!,
         accountWalletId: row.entries[0].accountWalletId,
         spread: row.expenseSpread
@@ -596,6 +669,15 @@ export async function updateSeries(
     const original = rows.find((row) => row.id === transactionId)
     if (!original) throw new RecurrenceError("This occurrence is unavailable.")
     const changes = transactionSeriesChanges(values(original), input)
+    if (
+        (rows.some((row) => row.entries.length > 1) ||
+            rule.allocations.length > 1) &&
+        (changes.amount !== undefined || changes.accountWalletId !== undefined)
+    ) {
+        changes.allocations = allocationsOf(input)
+        delete changes.amount
+        delete changes.accountWalletId
+    }
     if (
         (changes.categoryId &&
             (rows.some((row) => (changes.type ?? row.type) !== category.type) ||
@@ -631,7 +713,8 @@ export async function updateSeries(
         status: row.status,
         notes: row.notes,
         date: row.occurredAt.toISOString().slice(0, 10),
-        amount: row.entries[0].amount.toFixed(2),
+        amount: signedEntryTotal(row.entries),
+        allocations: entryAllocations(row.entries),
         categoryId: row.entries[0].categoryId,
         accountWalletId: row.entries[0].accountWalletId,
         version: row.version,
@@ -687,24 +770,68 @@ export async function updateSeries(
             version: { increment: 1 },
         },
     })
-    if (changes.amount !== undefined || changes.type !== undefined) {
-        // A type change flips each occurrence's own amount; it does not replace individual amounts.
-        const groups = new Map<string, string[]>()
-        for (const audit of audits) {
-            const amount = audit.snapshot.after.amount
-            const group = groups.get(amount) ?? []
-            group.push(audit.transactionId)
-            groups.set(amount, group)
+    if (changes.allocations) {
+        await tx.ledgerEntry.deleteMany({
+            where: { transactionId: { in: ids } },
+        })
+        await tx.ledgerEntry.createMany({
+            data: rows.flatMap((row) => {
+                const after = applyTransactionSeriesChanges(
+                    values(row),
+                    changes,
+                    input.date
+                )
+                return allocationsOf(after).map((e) => ({
+                    transactionId: row.id,
+                    financialAccountId: input.financialAccountId,
+                    accountWalletId: e.accountWalletId,
+                    categoryId: after.categoryId,
+                    amount: new Prisma.Decimal(e.amount).mul(
+                        after.type === "EXPENSE" ? -1 : 1
+                    ),
+                }))
+            }),
+        })
+    } else if (changes.amount !== undefined || changes.type !== undefined) {
+        if (rows.every((row) => row.entries.length === 1)) {
+            const groups = new Map<string, string[]>()
+            for (const audit of audits) {
+                const amount = audit.snapshot.after.amount
+                groups.set(amount, [
+                    ...(groups.get(amount) ?? []),
+                    audit.transactionId,
+                ])
+            }
+            for (const [amount, transactionIds] of groups)
+                await tx.ledgerEntry.updateMany({
+                    where: { transactionId: { in: transactionIds } },
+                    data: {
+                        amount,
+                        categoryId: changes.categoryId,
+                        accountWalletId: changes.accountWalletId,
+                    },
+                })
+        } else {
+            // A type-only change keeps each occurrence's own wallet amounts.
+            for (const row of rows)
+                for (const entry of row.entries)
+                    await tx.ledgerEntry.updateMany({
+                        where: {
+                            transactionId: row.id,
+                            accountWalletId: entry.accountWalletId,
+                        },
+                        data: {
+                            amount: entry.amount
+                                .abs()
+                                .mul(
+                                    (changes.type ?? row.type) === "EXPENSE"
+                                        ? -1
+                                        : 1
+                                ),
+                            categoryId: changes.categoryId,
+                        },
+                    })
         }
-        for (const [amount, transactionIds] of groups)
-            await tx.ledgerEntry.updateMany({
-                where: { transactionId: { in: transactionIds } },
-                data: {
-                    amount,
-                    categoryId: changes.categoryId,
-                    accountWalletId: changes.accountWalletId,
-                },
-            })
     } else if (
         changes.categoryId !== undefined ||
         changes.accountWalletId !== undefined
@@ -747,9 +874,36 @@ export async function updateSeries(
             type: changes.type,
             name: changes.name,
             notes: changes.notes,
-            sourceId: changes.accountWalletId,
+            ...(changes.allocations
+                ? {
+                      sourceId: changes.allocations[0].accountWalletId,
+                      amount: allocationTotal(changes.allocations),
+                      allocations: {
+                          deleteMany: {},
+                          create: changes.allocations,
+                      },
+                  }
+                : changes.amount !== undefined ||
+                    changes.accountWalletId !== undefined
+                  ? {
+                        sourceId: changes.accountWalletId,
+                        amount: changes.amount,
+                        allocations: {
+                            deleteMany: {},
+                            create: [
+                                {
+                                    accountWalletId:
+                                        changes.accountWalletId ??
+                                        rule.sourceId,
+                                    amount:
+                                        changes.amount ??
+                                        rule.amount.toFixed(2),
+                                },
+                            ],
+                        },
+                    }
+                  : {}),
             categoryId: changes.categoryId,
-            amount: changes.amount,
             ...(changeSpread ? spreadTemplate : {}),
         }
     )

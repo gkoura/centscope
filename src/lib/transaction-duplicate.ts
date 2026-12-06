@@ -20,6 +20,7 @@ type CommonDraft = {
 
 export type TransactionDraft = CommonDraft & {
     type: "EXPENSE" | "INCOME"
+    allocations?: import("./transaction-allocations.ts").TransactionAllocation[]
     accountWalletId: string
     categoryId: string
     spread?: ExpenseSpread | null
@@ -49,6 +50,9 @@ export function transactionCopy(
     return {
         ...commonCopy(source, date),
         type: source.type,
+        ...(source.allocations
+            ? { allocations: source.allocations.map((e) => ({ ...e })) }
+            : {}),
         accountWalletId: source.accountWalletId,
         categoryId: source.categoryId,
         spread:

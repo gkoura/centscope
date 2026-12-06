@@ -200,17 +200,18 @@ model Wallet {
 }
 
 model AccountWallet {
-  sortOrder             Int              @default(0)
-  id                    String           @id @default(cuid())
+  sortOrder             Int                    @default(0)
+  id                    String                 @id @default(cuid())
   financialAccountId    String
   walletId              String
-  financialAccount      FinancialAccount @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
-  wallet                Wallet           @relation(fields: [walletId], references: [id], onDelete: Restrict)
-  archivedAt            DateTime?        @db.Timestamptz(3)
-  createdAt             DateTime         @default(now()) @db.Timestamptz(3)
+  financialAccount      FinancialAccount       @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  wallet                Wallet                 @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  archivedAt            DateTime?              @db.Timestamptz(3)
+  createdAt             DateTime               @default(now()) @db.Timestamptz(3)
   entries               LedgerEntry[]
-  recurringSources      RecurrenceRule[] @relation("RecurringSource")
-  recurringDestinations RecurrenceRule[] @relation("RecurringDestination")
+  recurrenceAllocations RecurrenceAllocation[]
+  recurringSources      RecurrenceRule[]       @relation("RecurringSource")
+  recurringDestinations RecurrenceRule[]       @relation("RecurringDestination")
 
   @@unique([id, financialAccountId])
   @@unique([financialAccountId, walletId])
@@ -334,6 +335,7 @@ model RecurrenceRule {
   pausedAt          DateTime?              @db.Timestamptz(3)
   createdAt         DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime               @updatedAt @db.Timestamptz(3)
+  allocations       RecurrenceAllocation[]
   occurrences       RecurrenceOccurrence[]
 
   @@index([createdById])
@@ -342,6 +344,19 @@ model RecurrenceRule {
   @@index([destinationId])
   @@index([categoryId])
   @@map("recurrence_rule")
+}
+
+// Expense/income template breakdown; sourceId anchors the account and amount is the total.
+model RecurrenceAllocation {
+  ruleId          String
+  accountWalletId String
+  amount          Decimal        @db.Decimal(24, 8)
+  rule            RecurrenceRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  accountWallet   AccountWallet  @relation(fields: [accountWalletId], references: [id], onDelete: Restrict)
+
+  @@id([ruleId, accountWalletId])
+  @@index([accountWalletId], map: "recurrence_allocation_accountwalletid_idx")
+  @@map("recurrence_allocation")
 }
 
 model RecurrenceOccurrence {

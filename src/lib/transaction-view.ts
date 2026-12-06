@@ -1,4 +1,5 @@
 import "server-only"
+import { signedEntryTotal } from "@/lib/expense-income-core"
 import type { Prisma } from "@/generated/prisma/client"
 import { movementInclude } from "@/lib/transfer-core"
 
@@ -60,6 +61,38 @@ export function transactionView(
                             : "IN",
               }
             : null
+    const isExpenseIncome = row.type === "EXPENSE" || row.type === "INCOME"
+    const allocations = isExpenseIncome
+        ? row.entries
+              .filter(
+                  (e) => owned(e) && e.financialAccountId === financialAccountId
+              )
+              .map((e) => ({
+                  accountWalletId: e.accountWalletId,
+                  walletName: e.accountWallet.wallet.name,
+                  currency: e.accountWallet.wallet.currency,
+                  amount: e.amount.abs().toFixed(2),
+              }))
+              .sort(
+                  (a, b) =>
+                      a.walletName.localeCompare(b.walletName) ||
+                      a.accountWalletId.localeCompare(b.accountWalletId)
+              )
+        : []
+    const matchingEntries = isExpenseIncome
+        ? row.entries.filter(
+              (e) =>
+                  owned(e) &&
+                  e.financialAccountId === financialAccountId &&
+                  (!selectedWallets.length ||
+                      selectedWallets.includes(e.accountWalletId))
+          )
+        : [entry]
+    const fullEntries = isExpenseIncome
+        ? row.entries.filter(
+              (e) => owned(e) && e.financialAccountId === financialAccountId
+          )
+        : [entry]
     return {
         id: row.id,
         name: row.name,
@@ -70,9 +103,16 @@ export function transactionView(
         expenseSpread: row.expenseSpread,
         occurrence: row.occurrence,
         date: row.occurredAt.toISOString().slice(0, 10),
-        amount: entry.amount.toFixed(2),
+        amount: signedEntryTotal(matchingEntries),
+        totalAmount: signedEntryTotal(fullEntries),
+        walletAllocations: allocations,
+        isSplit: allocations.length > 1,
         currency: entry.accountWallet.wallet.currency,
-        walletName: entry.accountWallet.wallet.name,
+        walletName: isExpenseIncome
+            ? matchingEntries
+                  .map((e) => e.accountWallet.wallet.name)
+                  .join(" + ")
+            : entry.accountWallet.wallet.name,
         canChangeStatus: row.entries.every(
             (e) =>
                 owned(e) &&

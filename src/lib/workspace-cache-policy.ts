@@ -9,7 +9,7 @@ import {
 } from "./transaction-filters.ts"
 import { resolveAccountPeriod, periodQuery } from "./account-period.ts"
 // v12 retires paginated snapshots and adds full transaction cards to budget details.
-export const WORKSPACE_CACHE_VERSION = 12
+export const WORKSPACE_CACHE_VERSION = 13
 export const WORKSPACE_CACHE_MAX_AGE = 24 * 60 * 60 * 1000
 export const WORKSPACE_CACHE_MAX_BYTES = 20 * 1024 * 1024
 export const WORKSPACE_CACHE_MAX_QUERIES = 60

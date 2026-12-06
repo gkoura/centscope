@@ -90,6 +90,7 @@ test("transfer is one row with stable source/destination irrespective of wallet-
     assert.equal(parseCsv(csv).length, 2)
     assert.equal(r.wallet, "Bank")
     assert.equal(r.amount, "100.00")
+    assert.equal(r.total_amount, "100.00")
     assert.equal(r.destination_amount, "85.00")
     assert.equal(r.destination_currency, "GBP")
 })
@@ -118,5 +119,28 @@ test("empty export is a UTF-8 BOM and header-only CRLF file", () => {
     assert.equal(
         transactionsCsv([]),
         "\uFEFF" + transactionExportColumns.join(",") + "\r\n"
+    )
+})
+
+test("split exports one filtered row plus the full total and exact wallet breakdown", () => {
+    const walletAllocations = [
+        { walletName: 'Bank, "daily"', amount: "60.00", currency: "EUR" },
+        { walletName: "Cash", amount: "40.00", currency: "EUR" },
+    ]
+    const r = record({
+        ...expense,
+        amount: "-60.00",
+        totalAmount: "-100.00",
+        walletAllocations,
+    })
+    assert.equal(r.amount, "60.00")
+    assert.equal(r.total_amount, "100.00")
+    assert.deepEqual(
+        JSON.parse(r.wallet_allocations),
+        walletAllocations.map((e) => ({
+            wallet: e.walletName,
+            amount: e.amount,
+            currency: e.currency,
+        }))
     )
 })

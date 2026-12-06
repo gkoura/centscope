@@ -1,6 +1,10 @@
 "use client"
 
-import { currencySymbol } from "@/lib/currency"
+import {
+    TransactionWalletAmounts,
+    walletAmountTotal,
+} from "./transaction-wallet-amounts"
+import type { TransactionAllocation } from "@/lib/transaction-allocations"
 
 import Link from "next/link"
 import { ChevronDown } from "lucide-react"
@@ -26,7 +30,6 @@ import {
     type TransactionFormState,
 } from "@/lib/transaction-input"
 import { DatePicker } from "@/components/ui/date-picker"
-import { WalletPicker } from "./wallet-picker"
 import {
     Combobox,
     ComboboxInput,
@@ -40,7 +43,6 @@ import type { TransactionSuggestion } from "@/lib/transaction-input"
 import { StatusSwitch } from "./status-switch"
 import { Button } from "@/components/ui/button"
 import { FieldLabelWithHelp } from "@/components/ui/field-help"
-import { MoneyInput } from "./money-input"
 import { Textarea } from "@/components/ui/textarea"
 import {
     Field,
@@ -169,6 +171,7 @@ export function CreateTransactionForm({
         version: number
         name: string
         type: "EXPENSE" | "INCOME"
+        allocations?: TransactionAllocation[]
         accountWalletId: string
         categoryId: string
         amount: string
@@ -235,6 +238,13 @@ export function CreateTransactionForm({
         status: String(initial?.status ?? "POSTED"),
         notes: initial?.notes ?? "",
     })
+    const [walletRows, setWalletRows] = useState<
+        TransactionAllocation[] | null
+    >(
+        initial?.allocations && initial.allocations.length > 1
+            ? initial.allocations
+            : null
+    )
     const update = (key: keyof typeof values, value: string) =>
         setValues((previous) => ({ ...previous, [key]: value }))
     const options = categories
@@ -253,6 +263,9 @@ export function CreateTransactionForm({
         .slice(0, 6)
     // Follow refreshed saved order until the user explicitly chooses a wallet.
     const accountWalletId = values.accountWalletId || wallets[0]?.id || ""
+    const transactionAmount = walletRows
+        ? walletAmountTotal(walletRows)
+        : values.amount
     const currency =
         wallets.find((wallet) => wallet.id === accountWalletId)?.currency ?? ""
     return (
@@ -431,38 +444,31 @@ export function CreateTransactionForm({
                             </FieldError>
                         ) : null}
                     </Field>
-                    <Field data-invalid={Boolean(state.errors?.amount)}>
-                        <FieldLabelWithHelp
-                            htmlFor="transaction-amount"
-                            label={`Amount (${currencySymbol(currency)})`}
-                        >
-                            Enter a positive amount.{" "}
-                            {values.type === "EXPENSE"
-                                ? "Expenses subtract from"
-                                : "Incomes add to"}{" "}
-                            this wallet when posted. Numbers are formatted for
-                            your locale. Tap the calculator to work out an
-                            amount.
-                        </FieldLabelWithHelp>
-                        <MoneyInput
-                            id="transaction-amount"
-                            name="amount"
-                            value={values.amount}
-                            onValueChange={(value) => update("amount", value)}
-                            required
-                            aria-invalid={Boolean(state.errors?.amount)}
-                            aria-describedby={
-                                state.errors?.amount
-                                    ? "transaction-amount-error"
-                                    : undefined
-                            }
-                        />
-                        {state.errors?.amount ? (
-                            <FieldError id="transaction-amount-error">
-                                {state.errors.amount}
-                            </FieldError>
-                        ) : null}
-                    </Field>
+                    <TransactionWalletAmounts
+                        rows={
+                            walletRows ?? [
+                                { accountWalletId, amount: values.amount },
+                            ]
+                        }
+                        wallets={wallets}
+                        disabled={pending}
+                        error={
+                            state.errors?.allocations ??
+                            state.errors?.amount ??
+                            state.errors?.accountWalletId
+                        }
+                        onChange={(rows) => {
+                            setWalletRows(rows.length > 1 ? rows : null)
+                            setValues((previous) => ({
+                                ...previous,
+                                accountWalletId: rows[0].accountWalletId,
+                                amount:
+                                    rows.length === 1
+                                        ? rows[0].amount
+                                        : walletAmountTotal(rows),
+                            }))
+                        }}
+                    />
                     <Field data-invalid={Boolean(state.errors?.date)}>
                         <FieldLabel htmlFor="transaction-date">Date</FieldLabel>
                         <fieldset disabled={seriesScope}>
@@ -494,16 +500,6 @@ export function CreateTransactionForm({
                             </FieldError>
                         ) : null}
                     </Field>
-                    <WalletPicker
-                        id="transaction-wallet"
-                        name="accountWalletId"
-                        label="Wallet"
-                        value={accountWalletId}
-                        wallets={wallets}
-                        disabled={pending}
-                        onChange={(value) => update("accountWalletId", value)}
-                        error={state.errors?.accountWalletId}
-                    />
                     <TransactionCategoryPicker
                         key={values.type}
                         categories={categories.filter(
@@ -610,7 +606,7 @@ export function CreateTransactionForm({
                                     initial={initial?.spread}
                                     onEnabledChange={setSpreadEnabled}
                                     date={values.date}
-                                    amount={values.amount}
+                                    amount={transactionAmount}
                                     currency={currency}
                                     type={values.type}
                                     error={state.errors?.spread}

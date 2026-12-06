@@ -27,6 +27,11 @@ const include = {
         include: {
             rule: {
                 include: {
+                    allocations: {
+                        include: {
+                            accountWallet: { include: { wallet: true } },
+                        },
+                    },
                     source: { include: { wallet: true } },
                     destination: { include: { wallet: true } },
                 },
@@ -107,7 +112,7 @@ async function selection(
             )
         checkMovements(row.entries, ownerId)
         if (row.type === "TRANSFER") transferLegs(row.entries)
-        else if (row.entries.length !== 1)
+        else if (!row.entries.length)
             throw new BulkError("An affected transaction is unavailable.")
     }
     return rows
@@ -133,6 +138,11 @@ async function plan(
         throw new BulkError("Choose an active wallet in this account.")
     await lockAllocations(tx, [
         ...rows.flatMap((r) => r.entries.map((e) => e.accountWalletId)),
+        ...rows.flatMap(
+            (r) =>
+                r.occurrence?.rule.allocations.map((e) => e.accountWalletId) ??
+                []
+        ),
         ...(input.operation === "WALLET" ? [input.targetId] : []),
     ])
     const lockedIds = rows.map((r) => r.id)
@@ -153,6 +163,14 @@ async function plan(
     if (
         rules.some(
             (r) =>
+                r.allocations.some(
+                    (e) =>
+                        e.accountWallet.financialAccountId !==
+                            input.accountId ||
+                        e.accountWallet.wallet.ownerId !== ownerId ||
+                        e.accountWallet.archivedAt ||
+                        e.accountWallet.wallet.archivedAt
+                ) ||
                 r.source.financialAccountId !== input.accountId ||
                 r.source.wallet.ownerId !== ownerId ||
                 (r.destination &&
@@ -184,6 +202,15 @@ async function plan(
                   include: { parent: true },
               })
             : null
+    if (
+        input.operation === "WALLET" &&
+        (rows.some((r) => r.type !== "TRANSFER" && r.entries.length > 1) ||
+            (input.scope !== "ONLY" &&
+                rules.some((r) => r.allocations.length > 1)))
+    )
+        throw new BulkError(
+            "Split transactions need individual wallet edits. Edit each split to preserve its wallet amounts."
+        )
     if (
         input.operation === "WALLET" &&
         (!wallet ||
@@ -311,6 +338,10 @@ async function plan(
         rules: rules.map((r) => ({
             id: r.id,
             version: r.version,
+            allocations: r.allocations.map((e) => ({
+                accountWalletId: e.accountWalletId,
+                amount: e.amount.toFixed(2),
+            })),
             source: r.sourceId,
             destination: r.destinationId,
             category: r.categoryId,
@@ -623,6 +654,20 @@ export async function applyBulkTransactions(
                             : {}),
                     },
                 })
+                if (input.scope !== "ONLY" && input.operation === "WALLET") {
+                    for (const rule of affectedRules) {
+                        await tx.recurrenceAllocation.deleteMany({
+                            where: { ruleId: rule.id },
+                        })
+                        await tx.recurrenceAllocation.create({
+                            data: {
+                                ruleId: rule.id,
+                                accountWalletId: input.targetId,
+                                amount: rule.amount,
+                            },
+                        })
+                    }
+                }
                 if (updated.count !== affectedRules.length)
                     throw new BulkError(
                         "An affected series changed. Nothing was updated."

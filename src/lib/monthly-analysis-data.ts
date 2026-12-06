@@ -1,3 +1,4 @@
+import { groupLedgerTransactions } from "@/lib/group-ledger-transactions"
 import "server-only"
 import { prisma } from "@/lib/prisma"
 import { financialAccess } from "@/lib/financial-access"
@@ -81,20 +82,28 @@ export async function getOwnedMonthlyAnalysis(
             }),
         { isolationLevel: "RepeatableRead", timeout: 15_000 }
     )
-    const expenses: AnalysisExpense[] = entries.map((entry) => ({
-        id: entry.transaction.id,
-        name: entry.transaction.name,
-        date: entry.transaction.occurredAt.toISOString().slice(0, 10),
-        amount: entry.amount.abs().toFixed(2),
-        currency: entry.accountWallet.wallet.currency,
-        walletName: entry.accountWallet.wallet.name,
-        categoryIconKey: entry.category?.iconKey ?? null,
-        parentCategoryIconKey: entry.category?.parent?.iconKey ?? null,
-        category: entry.category
-            ? `${entry.category.parent ? `${entry.category.parent.name} / ` : ""}${entry.category.name}`
-            : "Uncategorized",
-        spread: entry.transaction.expenseSpread,
-    }))
+    const walletNames = new Map<string, Set<string>>()
+    for (const entry of entries) {
+        const names = walletNames.get(entry.transaction.id) ?? new Set<string>()
+        names.add(entry.accountWallet.wallet.name)
+        walletNames.set(entry.transaction.id, names)
+    }
+    const expenses: AnalysisExpense[] = groupLedgerTransactions(entries).map(
+        (entry) => ({
+            id: entry.transaction.id,
+            name: entry.transaction.name,
+            date: entry.transaction.occurredAt.toISOString().slice(0, 10),
+            amount: entry.amount.abs().toFixed(2),
+            currency: entry.accountWallet.wallet.currency,
+            walletName: [...walletNames.get(entry.transaction.id)!].join(" + "),
+            categoryIconKey: entry.category?.iconKey ?? null,
+            parentCategoryIconKey: entry.category?.parent?.iconKey ?? null,
+            category: entry.category
+                ? `${entry.category.parent ? `${entry.category.parent.name} / ` : ""}${entry.category.name}`
+                : "Uncategorized",
+            spread: entry.transaction.expenseSpread,
+        })
+    )
     const today = new Date().toISOString().slice(0, 10)
     return {
         current: analyzeMonth(expenses, month, mode, today),

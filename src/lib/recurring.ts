@@ -1,3 +1,4 @@
+import { signedEntryTotal } from "@/lib/expense-income-core"
 import "server-only"
 import {
     financialAccess,
@@ -50,6 +51,7 @@ async function processRecurring(
     const rules = (
         await prisma.recurrenceRule.findMany({
             where,
+            include: { allocations: true },
             orderBy: [{ nextOccurrenceAt: "asc" }, { id: "asc" }],
         })
     )
@@ -68,6 +70,9 @@ async function processRecurring(
                             id: {
                                 in: [
                                     rule.sourceId,
+                                    ...rule.allocations.map(
+                                        (e) => e.accountWalletId
+                                    ),
                                     ...(rule.destinationId
                                         ? [rule.destinationId]
                                         : []),
@@ -91,6 +96,7 @@ async function processRecurring(
                     })
                     if (
                         !current ||
+                        current.version !== rule.version ||
                         current.sourceId !== rule.sourceId ||
                         current.destinationId !== rule.destinationId
                     )
@@ -146,6 +152,9 @@ export async function listOwnedRecurring(accountId: string) {
     const rules = await prisma.recurrenceRule.findMany({
         where: ownedRecurringWhere(accountId, ownerId),
         include: {
+            allocations: {
+                include: { accountWallet: { include: { wallet: true } } },
+            },
             source: { include: { wallet: true } },
             destination: { include: { wallet: true } },
             category: { include: { parent: true } },
@@ -369,7 +378,7 @@ export async function commandOwnedRecurring(form: FormData) {
                         ) ||
                         (payment.type === "TRANSFER"
                             ? payment.entries.length !== 2
-                            : payment.entries.length !== 1)
+                            : !payment.entries.length)
                     )
                         throw new RecurrenceError(
                             "This occurrence is unavailable."
@@ -405,7 +414,10 @@ export async function commandOwnedRecurring(form: FormData) {
                                 date: payment.occurredAt
                                     .toISOString()
                                     .slice(0, 10),
-                                amount: entry.amount.toFixed(2),
+                                amount:
+                                    payment.type === "TRANSFER"
+                                        ? entry.amount.toFixed(2)
+                                        : signedEntryTotal(payment.entries),
                                 accountWalletId: entry.accountWalletId,
                                 categoryId: entry.categoryId,
                                 version: payment.version,

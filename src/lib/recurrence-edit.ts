@@ -1,3 +1,8 @@
+import {
+    sameAllocations,
+    allocationsOf,
+    allocationTotal,
+} from "./transaction-allocations.ts"
 import type { TransactionInput } from "./transaction-input.ts"
 import {
     shiftMonth,
@@ -13,6 +18,7 @@ export type SeriesTransactionValues = Pick<
     | "type"
     | "status"
     | "notes"
+    | "allocations"
     | "amount"
     | "categoryId"
     | "accountWalletId"
@@ -64,6 +70,12 @@ export function transactionSeriesChanges(
         if (input[key] !== before[key])
             Object.assign(changes, { [key]: input[key] })
     }
+    if (allocationsOf(before).length > 1 || allocationsOf(input).length > 1) {
+        delete changes.amount
+        delete changes.accountWalletId
+        if (!sameAllocations(before, input))
+            changes.allocations = allocationsOf(input)
+    }
     const spread = input.type === "EXPENSE" ? (input.spread ?? null) : null
     if (
         input.applySpreadToSeries ||
@@ -82,6 +94,25 @@ export function applyTransactionSeriesChanges(
     return {
         ...before,
         ...changes,
+        ...(changes.allocations
+            ? {
+                  amount: allocationTotal(changes.allocations),
+                  accountWalletId: changes.allocations[0].accountWalletId,
+              }
+            : before.allocations &&
+                (changes.amount !== undefined ||
+                    changes.accountWalletId !== undefined)
+              ? {
+                    allocations: [
+                        {
+                            accountWalletId:
+                                changes.accountWalletId ??
+                                before.accountWalletId,
+                            amount: changes.amount ?? before.amount,
+                        },
+                    ],
+                }
+              : {}),
         spread:
             (changes.type ?? before.type) !== "EXPENSE"
                 ? null

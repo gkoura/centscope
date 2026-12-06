@@ -32,6 +32,28 @@ import { transactionView, transactionViewInclude } from "@/lib/transaction-view"
 import { isTransferReference, deleteOwnedTransfer } from "@/lib/transfers"
 import type { DeleteScope } from "@/lib/transaction-deletion-input"
 
+import {
+    allocationsOf,
+    allocationTotal,
+    entryAllocations,
+} from "@/lib/transaction-allocations"
+import {
+    normalizedAllocationInput,
+    signedEntryTotal,
+    availableExpenseIncomeEntries,
+    writeExpenseEntries,
+} from "@/lib/expense-income-core"
+import { lockAllocations } from "@/lib/transfer-core"
+
+function checkedInput(input: TransactionInput) {
+    try {
+        return normalizedAllocationInput(input)
+    } catch (error) {
+        throw new TransactionWriteError(
+            error instanceof Error ? error.message : "Check the wallet amounts."
+        )
+    }
+}
 export class TransactionWriteError extends Error {}
 
 function validateExpenseSpread(input: TransactionInput) {
@@ -71,15 +93,22 @@ async function insertTransaction(
         .update(JSON.stringify(payload))
         .digest("hex")
     const idempotencyKey = `manual:${requestId}`
+    await lockAllocations(
+        tx,
+        allocationsOf(input).map((e) => e.accountWalletId)
+    )
     const allocations = await tx.$queryRaw<{ id: string; currency: string }[]>`
             SELECT aw.id, w.currency FROM account_wallet aw JOIN wallet w ON w.id = aw."walletId"
-            WHERE aw.id = ${input.accountWalletId} AND aw."financialAccountId" = ${input.financialAccountId}
+            WHERE aw.id IN (${Prisma.join(allocationsOf(input).map((e) => e.accountWalletId))}) AND aw."financialAccountId" = ${input.financialAccountId}
               AND aw."archivedAt" IS NULL AND w."archivedAt" IS NULL AND w."ownerId" = ${walletOwnerId}
             FOR UPDATE OF aw, w
         `
-    if (!allocations.length)
+    if (
+        allocations.length !== allocationsOf(input).length ||
+        new Set(allocations.map((e) => e.currency)).size !== 1
+    )
         throw new TransactionWriteError(
-            "This wallet is unavailable in this account."
+            "Choose active wallets in this account using the same currency."
         )
     const category = await tx.category.findFirst({
         where: {
@@ -148,12 +177,14 @@ async function insertTransaction(
             idempotencyKey,
             expenseSpread: input.spread ? { create: input.spread } : undefined,
             entries: {
-                create: {
-                    accountWalletId: input.accountWalletId,
+                create: allocationsOf(input).map((e) => ({
+                    accountWalletId: e.accountWalletId,
                     financialAccountId: input.financialAccountId,
                     categoryId: input.categoryId,
-                    amount: signedAmount,
-                },
+                    amount: new Prisma.Decimal(e.amount).mul(
+                        input.type === "EXPENSE" ? -1 : 1
+                    ),
+                })),
             },
         },
         select: { id: true },
@@ -180,6 +211,7 @@ async function insertTransaction(
 }
 
 export async function createOwnedTransaction(input: TransactionInput) {
+    input = checkedInput(input)
     const { user } = await requireVerifiedSession()
     await prisma.$transaction(
         async (tx) => {
@@ -451,16 +483,22 @@ export async function changeOwnedTransactionStatus(input: {
             const entry = transaction?.entries[0]
             if (
                 !transaction ||
-                transaction.entries.length !== 1 ||
                 !entry ||
-                entry.financialAccountId !== input.financialAccountId ||
-                entry.accountWallet.archivedAt ||
-                entry.accountWallet.wallet.archivedAt ||
-                entry.accountWallet.wallet.ownerId !== walletOwnerId
+                (transaction.type === "OPENING_BALANCE" &&
+                    transaction.entries.length !== 1) ||
+                !availableExpenseIncomeEntries(
+                    transaction.entries,
+                    input.financialAccountId,
+                    walletOwnerId
+                )
             )
                 throw new TransactionWriteError(
                     "This transaction is unavailable."
                 )
+            await lockAllocations(
+                tx,
+                transaction.entries.map((e) => e.accountWalletId)
+            )
             if (transaction.version !== input.expectedVersion) {
                 if (
                     transaction.version === input.expectedVersion + 1 &&
@@ -502,7 +540,8 @@ export async function changeOwnedTransactionStatus(input: {
                         financialAccountId: input.financialAccountId,
                         accountWalletId: entry.accountWalletId,
                         type: transaction.type,
-                        amount: entry.amount.toFixed(2),
+                        amount: signedEntryTotal(transaction.entries),
+                        allocations: entryAllocations(transaction.entries),
                         currency: entry.accountWallet.wallet.currency,
                         before: {
                             status: transaction.status,
@@ -684,7 +723,9 @@ export async function getOwnedEditableTransaction(
             },
         },
         include: {
-            entries: true,
+            entries: {
+                include: { accountWallet: { include: { wallet: true } } },
+            },
             expenseSpread: true,
             occurrence: {
                 include: {
@@ -703,7 +744,11 @@ export async function getOwnedEditableTransaction(
             },
         },
     })
-    if (!row || row.entries.length !== 1) return null
+    if (
+        !row ||
+        !availableExpenseIncomeEntries(row.entries, financialAccountId, ownerId)
+    )
+        return null
     const futureCount = row.occurrence
         ? await prisma.recurrenceOccurrence.count({
               where: {
@@ -749,7 +794,8 @@ export async function getOwnedEditableTransaction(
         status: row.status,
         date: row.occurredAt.toISOString().slice(0, 10),
         notes: row.notes ?? "",
-        amount: row.entries[0].amount.abs().toFixed(2),
+        amount: allocationTotal(entryAllocations(row.entries)),
+        allocations: entryAllocations(row.entries),
         accountWalletId: row.entries[0].accountWalletId,
         categoryId: row.entries[0].categoryId ?? "",
     }
@@ -760,6 +806,7 @@ export async function updateOwnedTransaction(
     transactionId: string,
     expectedVersion: number
 ) {
+    input = checkedInput(input)
     const { user } = await requireVerifiedSession()
     validateExpenseSpread(input)
     await prisma.$transaction(
@@ -801,11 +848,12 @@ export async function updateOwnedTransaction(
             const entry = previous?.entries[0]
             if (
                 !previous ||
-                previous.entries.length !== 1 ||
                 !entry ||
-                entry.accountWallet.archivedAt ||
-                entry.accountWallet.wallet.archivedAt ||
-                entry.accountWallet.wallet.ownerId !== walletOwnerId
+                !availableExpenseIncomeEntries(
+                    previous.entries,
+                    input.financialAccountId,
+                    walletOwnerId
+                )
             )
                 throw new TransactionWriteError(
                     "This transaction is unavailable."
@@ -840,11 +888,10 @@ export async function updateOwnedTransaction(
                     "Choose a valid repeat ending from the series’ original start date."
                 )
             // Serialize wallet ownership/currency checks with competing wallet changes.
-            await tx.$queryRaw`
-                SELECT aw.id FROM account_wallet aw JOIN wallet w ON w.id = aw."walletId"
-                WHERE aw.id IN (${entry.accountWalletId}, ${input.accountWalletId})
-                ORDER BY aw.id FOR UPDATE OF aw, w
-            `
+            await lockAllocations(tx, [
+                ...previous.entries.map((e) => e.accountWalletId),
+                ...allocationsOf(input).map((e) => e.accountWalletId),
+            ])
             const [wallet, category] = await Promise.all([
                 tx.accountWallet.findFirst({
                     where: {
@@ -876,6 +923,29 @@ export async function updateOwnedTransaction(
                 throw new TransactionWriteError(
                     "Choose a wallet in the original currency. Cross-currency corrections are not supported."
                 )
+            if (allocationsOf(input).length > 1) {
+                const wallets = await tx.accountWallet.findMany({
+                    where: {
+                        id: {
+                            in: allocationsOf(input).map(
+                                (e) => e.accountWalletId
+                            ),
+                        },
+                        financialAccountId: input.financialAccountId,
+                        archivedAt: null,
+                        wallet: {
+                            ownerId: walletOwnerId,
+                            archivedAt: null,
+                            currency: wallet.wallet.currency,
+                        },
+                    },
+                    select: { id: true },
+                })
+                if (wallets.length !== allocationsOf(input).length)
+                    throw new TransactionWriteError(
+                        "Choose active wallets in the original currency and account."
+                    )
+            }
             const amount = new Prisma.Decimal(input.amount).mul(
                 input.type === "EXPENSE" ? -1 : 1
             )
@@ -899,14 +969,15 @@ export async function updateOwnedTransaction(
             } else {
                 await tx.expenseSpread.deleteMany({ where: { transactionId } })
             }
-            await tx.ledgerEntry.update({
-                where: { id: entry.id },
-                data: {
-                    accountWalletId: input.accountWalletId,
-                    categoryId: input.categoryId,
-                    amount,
-                },
-            })
+            await writeExpenseEntries(
+                tx,
+                transactionId,
+                input.financialAccountId,
+                input.type,
+                input.categoryId,
+                input,
+                previous.entries
+            )
             const occurrence = await tx.recurrenceOccurrence.findUnique({
                 where: { transactionId },
             })
@@ -929,6 +1000,7 @@ export async function updateOwnedTransaction(
                 status: string
                 date: string
                 amount: string
+                allocations: import("@/lib/transaction-allocations").TransactionAllocation[]
                 accountWalletId: string
                 categoryId: string | null
                 version: number
@@ -968,7 +1040,8 @@ export async function updateOwnedTransaction(
                             date: previous.occurredAt
                                 .toISOString()
                                 .slice(0, 10),
-                            amount: entry.amount.toFixed(2),
+                            amount: signedEntryTotal(previous.entries),
+                            allocations: entryAllocations(previous.entries),
                             accountWalletId: entry.accountWalletId,
                             categoryId: entry.categoryId,
                             version: previous.version,
@@ -984,6 +1057,7 @@ export async function updateOwnedTransaction(
                             status: input.status,
                             date: input.date,
                             amount: amount.toFixed(2),
+                            allocations: allocationsOf(input),
                             accountWalletId: input.accountWalletId,
                             categoryId: input.categoryId,
                             version: expectedVersion + 1,
@@ -1113,15 +1187,20 @@ export async function deleteOwnedTransaction(input: {
             }
             const entry = transaction.entries[0]
             if (
-                transaction.entries.length !== 1 ||
                 !entry ||
-                entry.accountWallet.wallet.ownerId !== walletOwnerId ||
-                entry.accountWallet.archivedAt ||
-                entry.accountWallet.wallet.archivedAt
+                !availableExpenseIncomeEntries(
+                    transaction.entries,
+                    input.financialAccountId,
+                    walletOwnerId
+                )
             )
                 throw new TransactionWriteError(
                     "This transaction is unavailable."
                 )
+            await lockAllocations(
+                tx,
+                transaction.entries.map((e) => e.accountWalletId)
+            )
             if (transaction.version !== input.expectedVersion)
                 throw new TransactionWriteError(
                     "This transaction changed. Reload before deleting it."
@@ -1162,7 +1241,8 @@ export async function deleteOwnedTransaction(input: {
                         status: transaction.status,
                         date: transaction.occurredAt.toISOString().slice(0, 10),
                         version: transaction.version,
-                        amount: entry.amount.toFixed(2),
+                        amount: signedEntryTotal(transaction.entries),
+                        allocations: entryAllocations(transaction.entries),
                         currency: entry.accountWallet.wallet.currency,
                         accountWalletId: entry.accountWalletId,
                         walletName: entry.accountWallet.wallet.name,
