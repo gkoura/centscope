@@ -13,6 +13,7 @@ import { sharedAuditContext } from "@/lib/financial-access"
 import { randomUUID } from "node:crypto"
 import { Prisma, type RecurrenceRule } from "@/generated/prisma/client"
 import type { TransactionInput } from "@/lib/transaction-input"
+import { seriesDateChange } from "@/lib/recurrence-reschedule"
 import {
     nextSlot,
     creationHorizon,
@@ -373,9 +374,27 @@ export async function updateRuleSchedule(
     template: Prisma.RecurrenceRuleUncheckedUpdateInput = {}
 ) {
     const start = rule.startsAt.toISOString().slice(0, 10)
+    // A continuation can retain an earlier calendar anchor for month-end clamping,
+    // while its first saved slot marks the beginning of this branch.
+    const first = await tx.recurrenceOccurrence.findFirst({
+        where: { ruleId: rule.id },
+        orderBy: { scheduledFor: "asc" },
+    })
+    const firstDate = first?.scheduledFor.toISOString().slice(0, 10) ?? start
+    const minimumIndex =
+        firstDate === start
+            ? 0
+            : firstIndexAfter(start, settings, firstDate) - 1
     if (!validRepeat(settings, start))
         throw new RecurrenceError(
             "Choose a valid repeat ending on or after the series’ original start date, with at most 10,000 occurrences."
+        )
+    if (
+        (settings.endsOn && settings.endsOn < firstDate) ||
+        (settings.endAfter !== null && settings.endAfter <= minimumIndex)
+    )
+        throw new RecurrenceError(
+            "The ending must include the first occurrence of this schedule."
         )
     const before = ruleInput(rule)
     const endingChanged = repeatEndingChanged(before, settings)
@@ -499,6 +518,7 @@ export async function updateRuleSchedule(
         // A retained posted or manually excluded later slot must not hide holes from an earlier ending.
         nextIndex = Math.min(nextIndex, rule.nextIndex, resumeIndex)
     }
+    nextIndex = Math.max(1, minimumIndex, nextIndex)
     const next = nextSlot(start, settings, nextIndex)
     await tx.recurrenceRule.update({
         where: { id: rule.id },
@@ -560,14 +580,97 @@ export async function updateSeries(
         throw new RecurrenceError(
             "Keep a repeat schedule for series edits. Use Stop on the recurring page to end the series."
         )
-    if (!validRepeat(input.repeat, rule.startsAt.toISOString().slice(0, 10)))
+    const dateChanged =
+        input.date !== selected.occurredAt.toISOString().slice(0, 10)
+    const beforeSettings = ruleInput(rule)
+    const start = rule.startsAt.toISOString().slice(0, 10)
+    const selectedSlot = occurrence.scheduledFor.toISOString().slice(0, 10)
+    const selectedIndex =
+        selectedSlot === start
+            ? 0
+            : firstIndexAfter(start, beforeSettings, selectedSlot) - 1
+    const future = input.editScope === "FUTURE"
+    const cadenceChanged =
+        input.repeat.frequency !== rule.frequency ||
+        input.repeat.interval !== rule.interval
+    const scheduleSlots =
+        dateChanged || cadenceChanged
+            ? await tx.recurrenceOccurrence.findMany({
+                  where: { ruleId: rule.id },
+              })
+            : []
+    const reschedule =
+        dateChanged || cadenceChanged
+            ? seriesDateChange(
+                  start,
+                  beforeSettings,
+                  input.repeat,
+                  selectedSlot,
+                  input.date,
+                  future ? "FUTURE" : "ALL",
+                  scheduleSlots.map((slot) =>
+                      slot.scheduledFor.toISOString().slice(0, 10)
+                  )
+              )
+            : null
+    // A future-only count is entered as occurrences from the selected payment.
+    // Without a new anchor the stored count still includes preceding schedule slots.
+    const settings = {
+        ...input.repeat,
+        endAfter:
+            future && !reschedule && input.repeat.endAfter !== null
+                ? selectedIndex + input.repeat.endAfter
+                : input.repeat.endAfter,
+    }
+    const split =
+        future &&
+        (Boolean(reschedule) ||
+            settings.timezone !== rule.timezone ||
+            repeatEndingChanged(beforeSettings, settings))
+    const targetRuleId = split ? randomUUID() : rule.id
+    const targetStart = reschedule?.startsOn ?? start
+    const effectiveRule = {
+        ...rule,
+        id: targetRuleId,
+        startsAt: new Date(`${targetStart}T00:00:00Z`),
+        nextIndex:
+            reschedule && future
+                ? Math.max(1, rule.nextIndex - selectedIndex)
+                : rule.nextIndex,
+    }
+    if (!validRepeat(settings, targetStart))
         throw new RecurrenceError(
-            "Choose a valid repeat schedule from the series’ original start date."
+            "Choose a valid repeat ending for the selected schedule."
         )
-    if (input.date !== selected.occurredAt.toISOString().slice(0, 10))
+    if (
+        split &&
+        settings.endsOn &&
+        settings.endsOn < (reschedule?.startsOn ?? selectedSlot)
+    )
         throw new RecurrenceError(
-            "Series edits preserve occurrence dates. Choose Only this occurrence to change its date."
+            "The ending must include the selected occurrence."
         )
+    // Move exclusion rows too, so a revised schedule cannot recreate skipped payments.
+    const slotWhere = {
+        ruleId: rule.id,
+        ...(future ? { scheduledFor: { gte: occurrence.scheduledFor } } : {}),
+    }
+    const slots = reschedule
+        ? scheduleSlots.filter(
+              (slot) => !future || slot.scheduledFor >= occurrence.scheduledFor
+          )
+        : split
+          ? await tx.recurrenceOccurrence.findMany({ where: slotWhere })
+          : []
+    const movedSlots = slots.map((slot) => ({
+        ...slot,
+        ruleId: targetRuleId,
+        scheduledFor: reschedule
+            ? new Date(
+                  `${reschedule.scheduledDate(slot.scheduledFor.toISOString().slice(0, 10))}T00:00:00Z`
+              )
+            : slot.scheduledFor,
+    }))
     const [wallet, category, rows] = await Promise.all([
         tx.accountWallet.findFirst({
             where: {
@@ -725,12 +828,26 @@ export async function updateSeries(
               }
             : null,
     })
-    const audits = rows.map((row) => {
-        const after = applyTransactionSeriesChanges(
-            values(row),
+    const afterValues = (row: (typeof rows)[number]) => {
+        const before = values(row)
+        const date = reschedule
+            ? reschedule.transactionDate(
+                  row.occurrence!.scheduledFor.toISOString().slice(0, 10),
+                  before.date,
+                  row.id === transactionId
+              )
+            : before.date
+        return applyTransactionSeriesChanges(
+            { ...before, date },
             changes,
             input.date
         )
+    }
+    const resolvedValues = new Map(
+        rows.map((row) => [row.id, afterValues(row)])
+    )
+    const audits = rows.map((row) => {
+        const after = resolvedValues.get(row.id)!
         return {
             transactionId: row.id,
             liveTransactionId: row.id,
@@ -743,11 +860,33 @@ export async function updateSeries(
                     input.financialAccountId
                 ),
                 financialAccountId: input.financialAccountId,
-                ruleId: rule.id,
+                ruleId: targetRuleId,
+                ...(split
+                    ? { previousRuleId: rule.id, splitAt: selectedSlot }
+                    : {}),
                 scope: input.editScope!,
-                changedFields: Object.keys(changes),
+                changedFields: [
+                    ...Object.keys(changes),
+                    ...(reschedule ? ["date"] : []),
+                ],
+                ...(reschedule
+                    ? {
+                          startsOnBefore: rule.startsAt
+                              .toISOString()
+                              .slice(0, 10),
+                          startsOnAfter: reschedule.startsOn,
+                          scheduledForBefore: row
+                              .occurrence!.scheduledFor.toISOString()
+                              .slice(0, 10),
+                          scheduledForAfter: reschedule.scheduledDate(
+                              row
+                                  .occurrence!.scheduledFor.toISOString()
+                                  .slice(0, 10)
+                          ),
+                      }
+                    : {}),
                 ruleBefore: ruleInput(rule),
-                ruleAfter: input.repeat!,
+                ruleAfter: settings,
                 currency: wallet.wallet.currency,
                 before: snapshot(row),
                 after: {
@@ -760,6 +899,77 @@ export async function updateSeries(
             },
         }
     })
+    if (split) {
+        // Retire generation on the earlier branch; all its existing payments survive.
+        await tx.recurrenceRule.update({
+            where: { id: rule.id },
+            data: {
+                stoppedAt: rule.stoppedAt ?? new Date(),
+                nextOccurrenceAt: null,
+                version: { increment: 1 },
+            },
+        })
+        await tx.recurrenceRule.create({
+            data: {
+                id: targetRuleId,
+                createdById: userId,
+                type: rule.type,
+                name: rule.name,
+                notes: rule.notes,
+                sourceId: rule.sourceId,
+                destinationId: rule.destinationId,
+                amount: rule.amount,
+                destinationAmount: rule.destinationAmount,
+                categoryId: rule.categoryId,
+                allocations: {
+                    create: rule.allocations.map(
+                        ({ accountWalletId, amount }) => ({
+                            accountWalletId,
+                            amount,
+                        })
+                    ),
+                },
+                frequency: rule.frequency,
+                interval: rule.interval,
+                timezone: rule.timezone,
+                occurrenceStatus: "PENDING",
+                startsAt: effectiveRule.startsAt,
+                endsAt: rule.endsAt,
+                endAfter: rule.endAfter,
+                nextIndex: effectiveRule.nextIndex,
+                nextOccurrenceAt: null,
+                pausedAt: rule.pausedAt,
+                stoppedAt: rule.stoppedAt,
+                spreadMonthCount: rule.spreadMonthCount,
+                spreadMonthOffset: rule.spreadMonthOffset,
+            },
+        })
+    }
+    if (reschedule || split) {
+        // Recreate the same slot identities atomically to avoid unique-date collisions
+        // when a payment moves onto another slot's previous date.
+        await tx.recurrenceOccurrence.deleteMany({ where: slotWhere })
+        for (let offset = 0; offset < movedSlots.length; offset += 500)
+            await tx.recurrenceOccurrence.createMany({
+                data: movedSlots.slice(offset, offset + 500),
+            })
+        const rowsById = new Map(rows.map((row) => [row.id, row]))
+        for (let offset = 0; offset < audits.length; offset += 500) {
+            const dates = audits.slice(offset, offset + 500).map((audit) => {
+                const row = rowsById.get(audit.transactionId)!
+                // Date-derived generation keys must be freed when a schedule moves
+                // backwards, so future generation can reuse the vacated dates.
+                const key = row.idempotencyKey?.startsWith(
+                    `recurring:${rule.id}:`
+                )
+                    ? `recurring:${targetRuleId}:rescheduled:${row.id}`
+                    : row.idempotencyKey
+                return Prisma.sql`(${audit.transactionId}, ${new Date(`${audit.snapshot.after.date}T00:00:00Z`)}::timestamptz, ${key}::text)`
+            })
+            await tx.$executeRaw`UPDATE "transaction" AS t SET "occurredAt" = d.date, "idempotencyKey" = d.key
+                FROM (VALUES ${Prisma.join(dates)}) AS d(id, date, key) WHERE t.id = d.id`
+        }
+    }
     await tx.transaction.updateMany({
         where: { id: { in: ids } },
         data: {
@@ -776,11 +986,7 @@ export async function updateSeries(
         })
         await tx.ledgerEntry.createMany({
             data: rows.flatMap((row) => {
-                const after = applyTransactionSeriesChanges(
-                    values(row),
-                    changes,
-                    input.date
-                )
+                const after = resolvedValues.get(row.id)!
                 return allocationsOf(after).map((e) => ({
                     transactionId: row.id,
                     financialAccountId: input.financialAccountId,
@@ -862,8 +1068,8 @@ export async function updateSeries(
         })
     await updateRuleSchedule(
         tx,
-        rule,
-        input.repeat,
+        effectiveRule,
+        settings,
         {
             accountId: input.financialAccountId,
             userId,
@@ -871,6 +1077,9 @@ export async function updateSeries(
             transactionId,
         },
         {
+            ...(reschedule
+                ? { startsAt: new Date(`${reschedule.startsOn}T00:00:00Z`) }
+                : {}),
             type: changes.type,
             name: changes.name,
             notes: changes.notes,

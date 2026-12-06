@@ -31,8 +31,8 @@ export function RecurrenceEditScope({
             </FieldLegend>
             <FieldDescription id="edit-scope-description">
                 Choose which recurring transactions to update. Only the details
-                you change will be applied, including spread settings. The
-                repeat ending always applies to the whole series.
+                you change will be applied, including dates and spread settings.
+                This and future keeps earlier payments unchanged.
             </FieldDescription>
             <RadioGroup
                 name="editScope"
@@ -83,11 +83,14 @@ export function RecurrenceEditScope({
                     </FieldLabel>
                     <FieldDescription>
                         {value === "FUTURE"
-                            ? `Uses the original scheduled date ${initial.scheduledFor}. `
+                            ? `Selects payments from the saved scheduled date ${initial.scheduledFor}. Schedule changes create a separate continuation; earlier payments keep their existing schedule. `
                             : ""}
-                        Occurrence dates stay unchanged. Unchanged details and
-                        individual overrides are preserved. Deleted and skipped
-                        occurrences stay excluded.
+                        {value === "ALL"
+                            ? "Changing the date moves the whole repeat schedule. "
+                            : "Date and frequency changes move the selected and following payments. "}
+                        Unchanged details and individual overrides are
+                        preserved. Deleted and skipped occurrences stay
+                        excluded.
                     </FieldDescription>
                 </Field>
             )}

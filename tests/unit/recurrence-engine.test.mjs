@@ -129,6 +129,9 @@ function fixture() {
         status: index === 2 ? "PENDING" : "POSTED",
         occurredAt: new Date(`${year}-11-28T00:00:00Z`),
         expenseSpread: null,
+        idempotencyKey: index
+            ? `recurring:series:${year}-11-28`
+            : "manual-request",
         occurrence: {
             ruleId: rule.id,
             scheduledFor: new Date(`${year}-11-28T00:00:00Z`),
@@ -151,12 +154,25 @@ function fixture() {
         spreads: [],
         audits: [],
         rules: [],
+        ruleCreates: [],
         deletes: [],
+        dateUpdates: [],
+        slotDeletes: [],
+        slots: [],
     }
+    const exclusions = []
     let selectedId = rows[0].id
     const tx = {
         transaction: {
-            findFirst: async () => rows.find((row) => row.id === selectedId),
+            findFirst: async () => {
+                const row = rows.find((row) => row.id === selectedId)
+                return row
+                    ? {
+                          ...row,
+                          occurrence: { ...row.occurrence, rule: { ...rule } },
+                      }
+                    : null
+            },
             findMany: async ({ where }) =>
                 where.status
                     ? rows.filter(
@@ -175,6 +191,15 @@ function fixture() {
             deleteMany: async (args) => writes.deletes.push(args),
         },
         $queryRaw: async () => [],
+        $executeRaw: async (strings, ...parameters) => {
+            const query = Prisma.sql(strings, ...parameters)
+            writes.dateUpdates.push(query.values)
+            for (let i = 0; i < query.values.length; i += 3) {
+                const row = rows.find((row) => row.id === query.values[i])
+                row.occurredAt = query.values[i + 1]
+                row.idempotencyKey = query.values[i + 2]
+            }
+        },
         accountWallet: {
             findFirst: async () => wallet,
             findMany: async ({ where }) =>
@@ -192,10 +217,52 @@ function fixture() {
             createMany: async ({ data }) => writes.audits.push(...data),
         },
         recurrenceOccurrence: {
-            findFirst: async () => rows.at(-1).occurrence,
-            deleteMany: async () => {},
+            findFirst: async ({ where, orderBy }) =>
+                [...rows.map((row) => row.occurrence), ...exclusions]
+                    .filter((slot) => slot.ruleId === where.ruleId)
+                    .sort((a, b) => b.scheduledFor - a.scheduledFor)[0],
+            findMany: async ({ where }) =>
+                [
+                    ...rows.map((row) => ({
+                        id: `slot-${row.id}`,
+                        ruleId: rule.id,
+                        transactionId: row.id,
+                        scheduledFor: row.occurrence.scheduledFor,
+                        skippedAt: null,
+                        createdAt: new Date(),
+                    })),
+                    ...exclusions,
+                ].filter(
+                    (slot) =>
+                        slot.ruleId === where.ruleId &&
+                        (!where.scheduledFor ||
+                            slot.scheduledFor >= where.scheduledFor.gte)
+                ),
+            deleteMany: async (args) => writes.slotDeletes.push(args),
+            createMany: async ({ data }) => {
+                writes.slots.push(...data)
+                for (const slot of data) {
+                    const row = rows.find(
+                        (row) => row.id === slot.transactionId
+                    )
+                    if (row)
+                        Object.assign(row.occurrence, {
+                            scheduledFor: slot.scheduledFor,
+                            ruleId: slot.ruleId,
+                        })
+                    else
+                        Object.assign(
+                            exclusions.find((e) => e.id === slot.id),
+                            slot
+                        )
+                }
+            },
         },
         recurrenceRule: {
+            create: async ({ data }) => {
+                writes.ruleCreates.push(data)
+                return data
+            },
             update: async ({ data }) => writes.rules.push(data),
             findFirst: async () => null,
         },
@@ -237,7 +304,7 @@ function fixture() {
             "actor",
             "owner"
         )
-    return { rows, rule, category, wallet, tx, writes, input, save }
+    return { rows, rule, category, wallet, tx, writes, input, save, exclusions }
 }
 
 test("ALL adds relative spreads to pre-generated copies and the template without posting pending copies", async () => {
@@ -596,9 +663,11 @@ function endingFixture(type = "EXPENSE") {
                 audits.push(...structuredClone(data)),
         },
         recurrenceOccurrence: {
-            findFirst: async () =>
-                [...slots.values()].sort(
-                    (a, b) => b.scheduledFor - a.scheduledFor
+            findFirst: async ({ orderBy }) =>
+                [...slots.values()].sort((a, b) =>
+                    orderBy.scheduledFor === "asc"
+                        ? a.scheduledFor - b.scheduledFor
+                        : b.scheduledFor - a.scheduledFor
                 )[0] ?? null,
             findMany: async ({ where }) =>
                 [...slots.values()].filter((slot) =>
@@ -780,18 +849,17 @@ test("invalid endings fail before writes and paused/stopped schedules remain pau
     }
 })
 
-test("a later series occurrence may set an ending before itself but after the original first occurrence", async () => {
+test("a future continuation ending must include its selected occurrence before writes", async () => {
     const f = fixture()
     const input = f.input(1, {
         repeat: { ...f.input(1).repeat, endsOn: "2025-12-31" },
         editScope: "FUTURE",
     })
-    await f.save(input, 1)
-    assert.equal(
-        f.writes.rules[0].endsAt.toISOString().slice(0, 10),
-        "2025-12-31"
+    await assert.rejects(
+        () => f.save(input, 1),
+        /include the selected occurrence/
     )
-    assert.deepEqual(f.writes.deletes[0].where.id.in, ["copy-2027"])
+    assert.ok(Object.values(f.writes).every((w) => w.length === 0))
 })
 
 const { updateOwnedTransaction } = await import("../../src/lib/transactions.ts")
@@ -965,4 +1033,562 @@ test("an unavailable extra template wallet pauses recurrence without generating 
     await f.save({ endsOn: "2026-08-31", endAfter: null })
     assert.equal(f.rows.size, before)
     assert.ok(f.rule.pausedAt)
+})
+
+test("ALL date edits rebase existing payments, exclusions and future generation without posting", async () => {
+    const f = fixture()
+    f.exclusions.push({
+        id: "skipped",
+        ruleId: f.rule.id,
+        transactionId: null,
+        scheduledFor: new Date("2028-11-28T00:00:00Z"),
+        skippedAt: new Date(),
+        createdAt: new Date(),
+    })
+    await f.save(f.input(1, { date: "2026-12-05" }), 1)
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.date),
+        ["2025-12-05", "2026-12-05", "2027-12-05"]
+    )
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.status),
+        ["POSTED", "POSTED", "PENDING"]
+    )
+    assert.equal(
+        f.writes.rules[0].startsAt.toISOString().slice(0, 10),
+        "2025-12-05"
+    )
+    assert.equal(
+        f.writes.rules[0].nextOccurrenceAt.toISOString().slice(0, 10),
+        "2029-12-05"
+    )
+    assert.equal(
+        f.writes.slots.at(-1).scheduledFor.toISOString().slice(0, 10),
+        "2028-12-05"
+    )
+    assert.ok(f.writes.slots.at(-1).skippedAt)
+    assert.equal(f.writes.slots.at(-1).transactionId, null)
+    assert.equal(f.rows[0].idempotencyKey, "manual-request")
+    assert.equal(
+        f.rows[1].idempotencyKey,
+        "recurring:series:rescheduled:copy-2026"
+    )
+    assert.deepEqual(f.writes.audits[0].snapshot.changedFields, ["date"])
+    assert.deepEqual(f.writes.ledger, [])
+    assert.deepEqual(f.writes.spreads, [])
+})
+
+test("a backwards date move preserves individual date overrides and spread settings", async () => {
+    const f = fixture()
+    f.rows[2].occurredAt = new Date("2027-11-30T00:00:00Z")
+    f.rows[2].expenseSpread = { startMonth: "2027-12", monthCount: 6 }
+    await f.save(f.input(0, { date: "2024-10-25" }))
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.date),
+        ["2024-10-25", "2025-10-25", "2026-10-27"]
+    )
+    assert.deepEqual(f.writes.audits[2].snapshot.after.spread, {
+        startMonth: "2027-12",
+        monthCount: 6,
+    })
+    assert.equal(
+        f.writes.rules[0].nextOccurrenceAt.toISOString().slice(0, 10),
+        "2027-10-25"
+    )
+    assert.equal(f.writes.spreadDeletes.length, 0)
+})
+
+test("invalid schedule bounds fail before writes", async () => {
+    for (const extra of [{ date: "9999-12-31" }]) {
+        const f = fixture()
+        await assert.rejects(() => f.save(f.input(0, extra)), RecurrenceError)
+        assert.ok(Object.values(f.writes).every((w) => w.length === 0))
+    }
+})
+
+test("FUTURE date edits move only the tail, preserve exclusions and retire earlier generation", async () => {
+    const f = fixture()
+    f.exclusions.push({
+        id: "skip",
+        ruleId: f.rule.id,
+        transactionId: null,
+        scheduledFor: new Date("2028-11-28T00:00:00Z"),
+        skippedAt: new Date(),
+        createdAt: new Date(),
+    })
+    const prior = JSON.stringify(f.rows[0])
+    await f.save(f.input(1, { editScope: "FUTURE", date: "2026-12-05" }), 1)
+    assert.equal(JSON.stringify(f.rows[0]), prior)
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.date),
+        ["2026-12-05", "2027-12-05"]
+    )
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.status),
+        ["POSTED", "PENDING"]
+    )
+    const continuation = f.writes.ruleCreates[0]
+    assert.notEqual(continuation.id, f.rule.id)
+    assert.equal(continuation.name, f.rule.name)
+    assert.equal(continuation.startsAt.toISOString().slice(0, 10), "2026-12-05")
+    assert.ok(f.writes.rules[0].stoppedAt)
+    assert.equal(f.writes.rules[0].nextOccurrenceAt, null)
+    assert.equal(
+        f.writes.rules[1].nextOccurrenceAt.toISOString().slice(0, 10),
+        "2029-12-05"
+    )
+    assert.ok(f.writes.slots.every((s) => s.ruleId === continuation.id))
+    assert.equal(f.writes.slots.at(-1).transactionId, null)
+    assert.ok(f.writes.slots.at(-1).skippedAt)
+    assert.equal(
+        f.writes.slots.at(-1).scheduledFor.toISOString().slice(0, 10),
+        "2028-12-05"
+    )
+    assert.equal(f.writes.audits[0].snapshot.previousRuleId, f.rule.id)
+    assert.deepEqual(f.writes.ledger, [])
+})
+
+test("FUTURE cadence edits reschedule existing tail and allow backwards dates without changing history", async () => {
+    for (const date of ["2026-11-28", "2024-12-31"]) {
+        const f = fixture()
+        const prior = JSON.stringify(f.rows[0])
+        const settings = {
+            ...ruleInput(f.rule),
+            frequency: "MONTHLY",
+            interval: 2,
+            endAfter: 3,
+        }
+        await f.save(
+            f.input(1, { editScope: "FUTURE", date, repeat: settings }),
+            1
+        )
+        assert.equal(JSON.stringify(f.rows[0]), prior)
+        assert.equal(f.writes.audits[0].snapshot.after.date, date)
+        assert.equal(f.writes.rules[1].frequency, "MONTHLY")
+        assert.equal(f.writes.rules[1].interval, 2)
+        assert.equal(f.writes.rules[1].endAfter, 3)
+        assert.equal(f.writes.rules[1].nextIndex, 2)
+        assert.equal(
+            f.writes.audits[1].snapshot.after.date,
+            date === "2026-11-28" ? "2027-01-28" : "2025-02-28"
+        )
+    }
+})
+
+test("FUTURE ending-only changes preserve earlier rule settings and payment dates", async () => {
+    const f = fixture()
+    const prior = JSON.stringify(f.rows[0])
+    await f.save(
+        f.input(1, {
+            editScope: "FUTURE",
+            repeat: { ...ruleInput(f.rule), endAfter: 2 },
+        }),
+        1
+    )
+    assert.equal(JSON.stringify(f.rows[0]), prior)
+    assert.equal(f.rule.endAfter, null)
+    assert.equal(f.writes.rules[0].endAfter, undefined)
+    assert.equal(f.writes.rules[1].endAfter, 3) // one preceding slot plus two remaining
+    assert.equal(f.writes.rules[1].nextOccurrenceAt, null)
+    assert.deepEqual(
+        f.writes.audits
+            .filter((a) => a.action === "UPDATED")
+            .map((a) => a.snapshot.after.date),
+        ["2026-11-28", "2027-11-28"]
+    )
+})
+
+test("FUTURE unchanged remaining count does not split or shorten the schedule", async () => {
+    const f = fixture()
+    f.rule.endAfter = 5
+    await f.save(
+        f.input(1, {
+            editScope: "FUTURE",
+            name: "New name",
+            repeat: { ...ruleInput(f.rule), endAfter: 4 },
+        }),
+        1
+    )
+    assert.equal(f.writes.ruleCreates.length, 0)
+    assert.equal(f.writes.rules[0].endAfter, 5)
+    assert.equal(f.writes.rules[0].stoppedAt, undefined)
+})
+
+test("ALL cadence-only changes rebase existing instances as well as future generation", async () => {
+    const f = fixture()
+    await f.save(
+        f.input(0, { repeat: { ...ruleInput(f.rule), frequency: "MONTHLY" } })
+    )
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.date),
+        ["2025-11-28", "2025-12-28", "2026-01-28"]
+    )
+    assert.equal(
+        f.writes.rules[0].nextOccurrenceAt.toISOString().slice(0, 10),
+        "2026-02-28"
+    )
+})
+
+test("future date, split allocations and spreads can be changed together", async () => {
+    const f = splitFixture()
+    const allocations = [
+        { accountWalletId: "bank", amount: "30.00" },
+        { accountWalletId: "cash", amount: "3.99" },
+    ]
+    await f.save(
+        f.input(1, {
+            editScope: "FUTURE",
+            date: "2026-12-05",
+            amount: "33.99",
+            allocations,
+            spread: { startMonth: "2026-12", monthCount: 12 },
+        }),
+        1
+    )
+    assert.deepEqual(
+        f.writes.spreads.map((s) => s.startMonth),
+        ["2026-12", "2027-12"]
+    )
+    assert.equal(f.writes.ledger.find((e) => e.create).create.data.length, 4)
+    assert.deepEqual(f.writes.rules[1].allocations.create, allocations)
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.date),
+        ["2026-12-05", "2027-12-05"]
+    )
+})
+
+test("paused and stopped states survive future continuations and stale forms never write", async () => {
+    for (const state of ["pausedAt", "stoppedAt"]) {
+        const f = fixture()
+        f.rule[state] = new Date("2026-01-01T00:00:00Z")
+        await f.save(f.input(1, { editScope: "FUTURE", date: "2026-12-05" }), 1)
+        assert.equal(f.writes.ruleCreates[0][state], f.rule[state])
+        if (state === "stoppedAt")
+            assert.equal(f.writes.rules[1].nextOccurrenceAt, null)
+    }
+    const f = fixture()
+    await assert.rejects(
+        () =>
+            f.save(
+                f.input(1, {
+                    editScope: "FUTURE",
+                    date: "2026-12-05",
+                    expectedRuleVersion: 0,
+                }),
+                1
+            ),
+        RecurrenceError
+    )
+    assert.ok(Object.values(f.writes).every((w) => w.length === 0))
+})
+
+test("legacy mixed-cadence slots can be normalized by a future schedule edit", async () => {
+    const f = fixture()
+    f.rows[2].occurrence.scheduledFor = new Date("2027-01-15T00:00:00Z")
+    f.rows[2].occurredAt = new Date("2027-01-15T00:00:00Z")
+    await f.save(
+        f.input(1, {
+            editScope: "FUTURE",
+            date: "2026-12-05",
+            repeat: { ...ruleInput(f.rule), frequency: "MONTHLY" },
+        }),
+        1
+    )
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.date),
+        ["2026-12-05", "2027-01-05"]
+    )
+})
+
+// Exercise the real split and generator together, enforcing slot/key uniqueness.
+function liveSeriesFixture() {
+    const f = fixture()
+    const rules = new Map([[f.rule.id, { ...f.rule }]])
+    const slots = new Map(
+        f.rows.map((row) => [
+            row.occurrence.scheduledFor.toISOString().slice(0, 10),
+            {
+                id: `slot-${row.id}`,
+                ruleId: f.rule.id,
+                transactionId: row.id,
+                scheduledFor: row.occurrence.scheduledFor,
+                skippedAt: null,
+                createdAt: new Date(),
+            },
+        ])
+    )
+    const values = () => [...slots.values()]
+    const matches = (slot, where) =>
+        slot.ruleId === where.ruleId &&
+        (!where.scheduledFor?.gte ||
+            slot.scheduledFor >= where.scheduledFor.gte) &&
+        (!where.scheduledFor?.in ||
+            where.scheduledFor.in.some((d) => +d === +slot.scheduledFor)) &&
+        (!where.transactionId?.in ||
+            where.transactionId.in.includes(slot.transactionId))
+    f.tx.recurrenceOccurrence = {
+        findMany: async ({ where }) =>
+            values()
+                .filter((s) => matches(s, where))
+                .map((s) => ({ ...s })),
+        findFirst: async ({ where, orderBy }) =>
+            values()
+                .filter((s) => matches(s, where))
+                .sort((a, b) =>
+                    orderBy.scheduledFor === "asc"
+                        ? a.scheduledFor - b.scheduledFor
+                        : b.scheduledFor - a.scheduledFor
+                )[0] ?? null,
+        deleteMany: async ({ where }) => {
+            for (const [key, slot] of slots)
+                if (matches(slot, where)) slots.delete(key)
+        },
+        createMany: async ({ data }) => {
+            for (const slot of data) {
+                assert.ok(
+                    !values().some(
+                        (s) =>
+                            s.ruleId === slot.ruleId &&
+                            +s.scheduledFor === +slot.scheduledFor
+                    )
+                )
+                slots.set(
+                    slot.id ??
+                        `${slot.ruleId}:${slot.scheduledFor.toISOString()}`,
+                    { ...slot }
+                )
+                const row = f.rows.find((r) => r.id === slot.transactionId)
+                if (row) row.occurrence = { ...slot }
+            }
+        },
+    }
+    f.tx.recurrenceRule = {
+        create: async ({ data }) => {
+            const result = {
+                ...data,
+                version: 1,
+                allocations: data.allocations.create,
+            }
+            rules.set(data.id, result)
+            return result
+        },
+        update: async ({ where, data }) => {
+            const rule = rules.get(where.id)
+            for (const [key, value] of Object.entries(data)) {
+                if (value === undefined) continue
+                if (key === "version") rule.version += value.increment
+                else if (key === "allocations") rule.allocations = value.create
+                else rule[key] = value
+            }
+            return { ...rule }
+        },
+        findFirst: async ({ where }) => {
+            const rule = rules.get(where.id)
+            return {
+                ...rule,
+                source: { ...f.wallet, financialAccountId: "account" },
+                category: { ...f.category, financialAccountId: "account" },
+                allocations: rule.allocations.map((a) => ({
+                    ...a,
+                    amount: new Prisma.Decimal(a.amount),
+                    accountWallet: {
+                        ...f.wallet,
+                        financialAccountId: "account",
+                    },
+                })),
+            }
+        },
+    }
+    f.tx.transaction.findMany = async ({ where }) =>
+        f.rows
+            .filter(
+                (row) =>
+                    row.occurrence?.ruleId === where.occurrence.ruleId &&
+                    (!where.status || row.status === where.status) &&
+                    (!where.occurrence.scheduledFor?.gte ||
+                        row.occurrence.scheduledFor >=
+                            where.occurrence.scheduledFor.gte) &&
+                    (!where.occurrence.scheduledFor?.gt ||
+                        row.occurrence.scheduledFor >
+                            where.occurrence.scheduledFor.gt)
+            )
+            .map((row) => ({ ...row, occurrence: { ...row.occurrence } }))
+    f.tx.transaction.updateMany = async ({ where, data }) => {
+        for (const row of f.rows.filter((row) =>
+            where.id.in.includes(row.id)
+        )) {
+            for (const [key, value] of Object.entries(data))
+                if (value !== undefined)
+                    row[key] =
+                        key === "version"
+                            ? row.version + value.increment
+                            : value
+        }
+    }
+    f.tx.transaction.deleteMany = async ({ where }) => {
+        for (let i = f.rows.length - 1; i >= 0; i--)
+            if (where.id.in.includes(f.rows[i].id)) f.rows.splice(i, 1)
+    }
+    f.tx.transaction.createMany = async ({ data }) => {
+        for (const row of data) {
+            assert.ok(
+                !f.rows.some((r) => r.idempotencyKey === row.idempotencyKey)
+            )
+            f.rows.push({
+                ...row,
+                version: 1,
+                expenseSpread: null,
+                entries: [],
+            })
+        }
+    }
+    f.tx.ledgerEntry.createMany = async ({ data }) => {
+        for (const entry of data)
+            f.rows
+                .find((r) => r.id === entry.transactionId)
+                .entries.push({
+                    ...entry,
+                    amount: new Prisma.Decimal(entry.amount),
+                    accountWallet: f.wallet,
+                })
+    }
+    return { ...f, rules, slots }
+}
+
+test("future split generates the remaining new cadence once, retaining a skipped slot and prior payments", async () => {
+    const f = liveSeriesFixture()
+    const original = JSON.stringify(f.rows[0])
+    f.slots.set("skipped", {
+        id: "skipped",
+        ruleId: f.rule.id,
+        scheduledFor: new Date("2028-11-28T00:00:00Z"),
+        transactionId: null,
+        skippedAt: new Date(),
+        createdAt: new Date(),
+    })
+    await f.save(
+        f.input(1, {
+            editScope: "FUTURE",
+            date: "2026-12-31",
+            repeat: { ...ruleInput(f.rule), frequency: "MONTHLY", endAfter: 5 },
+        }),
+        1
+    )
+    assert.equal(JSON.stringify(f.rows[0]), original)
+    const branch = [...f.rules.values()].find((rule) => rule.id !== f.rule.id)
+    assert.ok(f.rules.get(f.rule.id).stoppedAt)
+    const branchSlots = [...f.slots.values()]
+        .filter((s) => s.ruleId === branch.id)
+        .sort((a, b) => a.scheduledFor - b.scheduledFor)
+    assert.deepEqual(
+        branchSlots.map((s) => s.scheduledFor.toISOString().slice(0, 10)),
+        ["2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]
+    )
+    assert.equal(branchSlots[2].transactionId, null)
+    assert.ok(branchSlots[2].skippedAt)
+    assert.equal(branch.nextOccurrenceAt, null)
+    assert.equal(f.rows.length, 5) // original head, two existing tail, two new Pending copies
+    assert.ok(f.rows.slice(3).every((row) => row.status === "PENDING"))
+    const { generateRule } = await import("../../src/lib/recurrence-engine.ts")
+    assert.equal(await generateRule(f.tx, branch.id, "actor", "account"), 0)
+    assert.equal(f.rows.length, 5)
+})
+
+test("ending-only continuations preserve month-end dates, and later extensions never regenerate the earlier branch", async () => {
+    const f = liveSeriesFixture()
+    Object.assign(f.rule, {
+        frequency: "MONTHLY",
+        startsAt: new Date("2026-01-31T00:00:00Z"),
+        endAfter: 6,
+    })
+    Object.assign(f.rules.get(f.rule.id), f.rule)
+    f.slots.clear()
+    for (const [index, date] of [
+        "2026-01-31",
+        "2026-02-28",
+        "2026-03-31",
+    ].entries()) {
+        const row = f.rows[index]
+        row.occurredAt = new Date(date + "T00:00:00Z")
+        row.occurrence.scheduledFor = row.occurredAt
+        f.slots.set(date, {
+            id: `slot-${row.id}`,
+            ruleId: f.rule.id,
+            transactionId: row.id,
+            scheduledFor: row.occurredAt,
+            skippedAt: null,
+            createdAt: new Date(),
+        })
+    }
+    const original = JSON.stringify(f.rows[0])
+    await f.save(
+        f.input(1, {
+            editScope: "FUTURE",
+            repeat: { ...ruleInput(f.rule), endAfter: 7 },
+        }),
+        1
+    )
+    const branch = [...f.rules.values()].find((rule) => rule.id !== f.rule.id)
+    const branchDates = () =>
+        [...f.slots.values()]
+            .filter((s) => s.ruleId === branch.id)
+            .map((s) => s.scheduledFor.toISOString().slice(0, 10))
+            .sort()
+    assert.deepEqual(branchDates(), [
+        "2026-02-28",
+        "2026-03-31",
+        "2026-04-30",
+        "2026-05-31",
+        "2026-06-30",
+        "2026-07-31",
+        "2026-08-31",
+    ])
+    const context = {
+        accountId: "account",
+        userId: "actor",
+        ownerId: "owner",
+        transactionId: f.rows[1].id,
+    }
+    await updateRuleSchedule(
+        f.tx,
+        { ...branch },
+        { ...ruleInput(branch), endAfter: 2 },
+        context
+    )
+    assert.deepEqual(branchDates(), ["2026-02-28"])
+    await updateRuleSchedule(
+        f.tx,
+        { ...branch },
+        { ...ruleInput(branch), endAfter: 8 },
+        context
+    )
+    assert.equal(branchDates().length, 7)
+    assert.equal(branchDates()[0], "2026-02-28")
+    assert.equal(JSON.stringify(f.rows[0]), original)
+    assert.equal(
+        f.rows.filter(
+            (row) => row.occurredAt.toISOString().slice(0, 10) === "2026-01-31"
+        ).length,
+        1
+    )
+})
+
+test("a new cadence anchors to the selected payment's visible date after an individual date override", async () => {
+    const f = fixture()
+    f.rows[1].occurredAt = new Date("2026-12-05T00:00:00Z")
+    await f.save(
+        f.input(1, {
+            editScope: "FUTURE",
+            repeat: { ...ruleInput(f.rule), frequency: "MONTHLY" },
+        }),
+        1
+    )
+    assert.deepEqual(
+        f.writes.audits.map((a) => a.snapshot.after.date),
+        ["2026-12-05", "2027-01-05"]
+    )
+    assert.equal(
+        f.writes.ruleCreates[0].startsAt.toISOString().slice(0, 10),
+        "2026-12-05"
+    )
 })

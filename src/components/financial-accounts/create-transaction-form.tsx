@@ -46,6 +46,7 @@ import { FieldLabelWithHelp } from "@/components/ui/field-help"
 import { Textarea } from "@/components/ui/textarea"
 import {
     Field,
+    FieldDescription,
     FieldError,
     FieldGroup,
     FieldLabel,
@@ -307,14 +308,7 @@ export function CreateTransactionForm({
                             initial={editing.recurrence}
                             value={editScope}
                             error={state.errors?.editScope}
-                            onChange={(scope) => {
-                                setEditScope(scope)
-                                if (scope !== "ONLY")
-                                    setValues((previous) => ({
-                                        ...previous,
-                                        date: editing.date,
-                                    }))
-                            }}
+                            onChange={setEditScope}
                         />
                     )}
                     <div className="flex items-end justify-between gap-6">
@@ -471,28 +465,29 @@ export function CreateTransactionForm({
                     />
                     <Field data-invalid={Boolean(state.errors?.date)}>
                         <FieldLabel htmlFor="transaction-date">Date</FieldLabel>
-                        <fieldset disabled={seriesScope}>
-                            <DatePicker
-                                id="transaction-date"
-                                name="date"
-                                showShortcuts
-                                disabled={seriesScope}
-                                value={values.date}
-                                onChange={(value) => update("date", value)}
-                                aria-invalid={Boolean(state.errors?.date)}
-                                aria-describedby={
-                                    state.errors?.date
-                                        ? "transaction-date-error"
-                                        : undefined
-                                }
-                            />
-                        </fieldset>
-                        {seriesScope && (
-                            <input
-                                type="hidden"
-                                name="date"
-                                value={editing?.date ?? values.date}
-                            />
+                        <DatePicker
+                            id="transaction-date"
+                            name="date"
+                            showShortcuts
+                            value={values.date}
+                            onChange={(value) => update("date", value)}
+                            aria-invalid={Boolean(state.errors?.date)}
+                            aria-describedby={
+                                state.errors?.date
+                                    ? "transaction-date-error"
+                                    : editing?.recurrence
+                                      ? "transaction-date-description"
+                                      : undefined
+                            }
+                        />
+                        {editing?.recurrence && (
+                            <FieldDescription id="transaction-date-description">
+                                {editScope === "ALL"
+                                    ? "The selected date sets this occurrence’s date and moves the whole repeat schedule, including past and future payments. Each payment keeps its place in the schedule."
+                                    : editScope === "FUTURE"
+                                      ? "The selected date moves this payment and the following repeat schedule. Earlier payments stay unchanged."
+                                      : "Change this date for one payment, or choose a series scope to move the repeat schedule."}
+                            </FieldDescription>
                         )}
                         {state.errors?.date ? (
                             <FieldError id="transaction-date-error">
@@ -576,6 +571,7 @@ export function CreateTransactionForm({
                         >
                             <FieldGroup className="gap-4">
                                 <RecurrenceFields
+                                    scopedSchedule
                                     initial={editing?.recurrence}
                                     onEnabledChange={setRepeatEnabled}
                                     date={values.date}
@@ -586,22 +582,8 @@ export function CreateTransactionForm({
                                             ? editScope
                                             : undefined
                                     }
-                                    onScopeChange={(scope) => {
-                                        setEditScope(scope)
-                                        if (scope !== "ONLY" && editing)
-                                            setValues((previous) => ({
-                                                ...previous,
-                                                date: editing.date,
-                                            }))
-                                    }}
+                                    onScopeChange={setEditScope}
                                 />
-                                {seriesScope && (
-                                    <p className="text-sm text-muted-foreground">
-                                        Dates stay unchanged for series edits.
-                                        Choose Only this occurrence to change
-                                        its date.
-                                    </p>
-                                )}
                                 <ExpenseSpreadFields
                                     initial={initial?.spread}
                                     onEnabledChange={setSpreadEnabled}

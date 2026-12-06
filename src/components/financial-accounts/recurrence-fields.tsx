@@ -3,7 +3,7 @@ import { NativeSelect } from "@/components/ui/native-select"
 import { FieldHelp, FieldLabelWithHelp } from "@/components/ui/field-help"
 import { useState } from "react"
 import type { RepeatInput, EditScope } from "@/lib/recurrence-input"
-import { nextSlot } from "@/lib/recurrence-input"
+import { nextSlot, firstIndexAfter } from "@/lib/recurrence-input"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Input } from "@/components/ui/input"
 import {
@@ -28,7 +28,9 @@ export function RecurrenceFields({
     scopeError,
     onScopeChange,
     editScope,
+    scopedSchedule = false,
 }: {
+    scopedSchedule?: boolean
     initial?: RecurrenceEditing | null
     onEnabledChange?: (enabled: boolean) => void
     date: string
@@ -50,6 +52,19 @@ export function RecurrenceFields({
     const [timezone, setTimezone] = useState(initial?.timezone ?? "UTC"),
         [endsOn, setEndsOn] = useState(initial?.endsOn ?? ""),
         [endAfter, setEndAfter] = useState(String(initial?.endAfter ?? 12))
+    const [futureEndAfter, setFutureEndAfter] = useState(() => {
+        if (!initial?.endAfter) return "12"
+        const index =
+            initial.scheduledFor === initial.startsOn
+                ? 0
+                : firstIndexAfter(
+                      initial.startsOn,
+                      initial,
+                      initial.scheduledFor
+                  ) - 1
+        return String(Math.max(1, initial.endAfter - index))
+    })
+    const future = Boolean(scopedSchedule && initial && scope === "FUTURE")
     const locked = Boolean(initial && scope !== "ALL" && scope !== "FUTURE")
     let next: string | null = null
     if (
@@ -108,10 +123,12 @@ export function RecurrenceFields({
                             </NativeSelect>
                             <FieldDescription>
                                 This and future uses the original scheduled date{" "}
-                                {initial.scheduledFor}. Series edits preserve
-                                each occurrence’s date. Shared details overwrite
-                                previous individual edits. Deleted and skipped
-                                occurrences stay excluded.
+                                {initial.scheduledFor}.{" "}
+                                {scopedSchedule
+                                    ? "Date and repeat settings follow the selected scope."
+                                    : "Series edits preserve payment dates. The ending applies to the whole series."}{" "}
+                                Only changed details are applied. Deleted and
+                                skipped occurrences stay excluded.
                             </FieldDescription>
                         </Field>
                     )}
@@ -171,7 +188,9 @@ export function RecurrenceFields({
                     </FieldLabel>
                     <FieldHelp label="Repeat">
                         {initial
-                            ? "Edit the ending from any occurrence. Frequency and timezone follow the series scope. Manage pause, skip, or stop from Recurring transactions."
+                            ? scopedSchedule
+                                ? "Dates, frequency, interval, timezone and ending follow the series scope. This and future creates a separate continuation and preserves earlier payments. Only this occurrence can still edit the current series ending. Manage pause, skip, or stop from Recurring transactions."
+                                : "Edit the ending from any occurrence. Frequency and timezone follow the series scope. Manage pause, skip, or stop from Recurring transactions."
                             : "Create future payments upfront as Pending. They never post automatically. Fixed schedules create all copies; open-ended schedules keep the next 12 months ready. The original transaction uses the date and status you select."}
                     </FieldHelp>
                 </div>
@@ -264,7 +283,11 @@ export function RecurrenceFields({
                     </fieldset>
                     <Field>
                         <FieldLabel htmlFor="repeat-end">
-                            {initial ? "Series ending" : "End"}
+                            {future
+                                ? "Ending from this occurrence"
+                                : initial
+                                  ? "Series ending"
+                                  : "End"}
                         </FieldLabel>
                         <NativeSelect
                             id="repeat-end"
@@ -290,7 +313,9 @@ export function RecurrenceFields({
                                 name="repeatEndsOn"
                                 value={endsOn}
                                 required
-                                min={initial?.startsOn ?? date}
+                                min={
+                                    future ? date : (initial?.startsOn ?? date)
+                                }
                                 onChange={setEndsOn}
                             />
                         </Field>
@@ -298,7 +323,9 @@ export function RecurrenceFields({
                     {end === "count" && (
                         <Field>
                             <FieldLabel htmlFor="repeat-end-after">
-                                Total scheduled occurrences
+                                {future
+                                    ? "Occurrences from this payment"
+                                    : "Total scheduled occurrences"}
                             </FieldLabel>
                             <Input
                                 id="repeat-end-after"
@@ -307,20 +334,30 @@ export function RecurrenceFields({
                                 min={1}
                                 max={10000}
                                 step={1}
-                                value={endAfter}
+                                value={future ? futureEndAfter : endAfter}
                                 required
                                 onChange={(event) =>
-                                    setEndAfter(event.target.value)
+                                    future
+                                        ? setFutureEndAfter(event.target.value)
+                                        : setEndAfter(event.target.value)
                                 }
                             />
                             <FieldDescription>
-                                Includes the first payment and skipped dates.
+                                {future
+                                    ? "Includes this payment and later skipped dates. Earlier payments are excluded."
+                                    : "Includes the first payment and skipped dates."}
                             </FieldDescription>
                         </Field>
                     )}
                     <p className="text-sm text-muted-foreground">
                         {initial
-                            ? "The ending applies to the whole series, whichever occurrence you edit. Pending copies after the ending are removed; Posted payments stay. Extending the ending prepares additional Pending copies. Frequency changes affect only ungenerated dates."
+                            ? future
+                                ? "Changes apply from this occurrence onward. A revised schedule becomes a separate continuation. Pending copies after its ending are removed; Posted payments stay. Earlier payments are unchanged."
+                                : scopedSchedule && scope === "ALL"
+                                  ? "Date and frequency changes reschedule existing payments and future copies. Pending copies after the ending are removed; Posted payments stay. Extending the ending prepares additional Pending copies."
+                                  : scopedSchedule
+                                    ? "This date changes only the selected payment. The series ending still applies to the current schedule. Choose This and future or All to change repeat settings."
+                                    : "The ending applies to the whole series. Pending copies after the ending are removed; Posted payments stay. Frequency changes affect only ungenerated dates."
                             : next
                               ? `Next pending copy: ${next}.`
                               : "No further payments with this ending."}{" "}
