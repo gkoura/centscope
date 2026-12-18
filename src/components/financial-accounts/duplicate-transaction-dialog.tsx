@@ -26,7 +26,7 @@ export function DuplicateTransactionDialog({
     onNavigate,
 }: {
     accountId: string
-    transaction: { id: string; name: string }
+    transaction: { id: string; name: string; date: string }
     returnTo?: string
     disabled?: boolean
     onNavigate?: () => void
@@ -44,7 +44,7 @@ export function DuplicateTransactionDialog({
             open={open}
             onOpenChange={(next) => {
                 if (next) {
-                    setDate(new Date().toISOString().slice(0, 10))
+                    setDate(transaction.date)
                     setIntent(crypto.randomUUID())
                 }
                 setOpen(next)

@@ -1,9 +1,7 @@
 "use client"
-import { useActionState, useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useActionState } from "react"
 import {
     recurringCommand,
-    syncRecurring,
     type RecurringState,
 } from "@/app/dashboard/accounts/[id]/recurring/actions"
 import { Button } from "@/components/ui/button"
@@ -96,49 +94,5 @@ export function RecurringControls({
                     </p>
                 ))}
         </form>
-    )
-}
-export function SyncRecurringButton({ accountId }: { accountId: string }) {
-    const [pending, start] = useTransition(),
-        [message, setMessage] = useState(""),
-        router = useRouter()
-    return (
-        <div className="flex flex-col items-start gap-2">
-            <Button
-                variant="outline"
-                className="min-h-11"
-                disabled={pending}
-                onClick={() =>
-                    start(async () => {
-                        try {
-                            let created = 0,
-                                more = true
-                            while (more) {
-                                const result = await syncRecurring(accountId)
-                                created += result.created ?? 0
-                                setMessage(
-                                    result.error
-                                        ? (result.message ??
-                                              "Retry to continue safely.")
-                                        : `${created} pending transactions created.`
-                                )
-                                if (result.error) break
-                                more = Boolean(result.hasMore)
-                            }
-                            router.refresh()
-                        } catch {
-                            setMessage(
-                                "Couldn’t prepare pending copies. Please try again."
-                            )
-                        }
-                    })
-                }
-            >
-                {pending ? "Preparing…" : "Prepare pending transactions"}
-            </Button>
-            <p role="status" className="text-sm text-muted-foreground">
-                {message}
-            </p>
-        </div>
     )
 }

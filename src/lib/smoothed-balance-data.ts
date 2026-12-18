@@ -71,6 +71,7 @@ export async function getOwnedSmoothedBalanceHistory(
         })),
         endMonth,
         currencies,
-        startMonth
+        startMonth,
+        true
     )
 }

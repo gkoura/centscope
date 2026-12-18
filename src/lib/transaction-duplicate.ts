@@ -45,7 +45,7 @@ function commonCopy(source: CommonDraft, date: string): CommonDraft {
 
 export function transactionCopy(
     source: TransactionDraft,
-    date: string
+    date = source.date
 ): TransactionDraft {
     return {
         ...commonCopy(source, date),
@@ -67,7 +67,7 @@ export function transactionCopy(
 
 export function transferCopy(
     source: TransferDraft,
-    date: string
+    date = source.date
 ): TransferDraft {
     return {
         ...commonCopy(source, date),

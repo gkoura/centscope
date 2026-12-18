@@ -83,3 +83,20 @@ test("transfer copies retain exact sent/received amounts and endpoints without t
     })
     assert.throws(() => transferCopy({ ...copy }, "0000-01-01"))
 })
+
+test("copies default to the source date for expenses, income and transfers", () => {
+    assert.equal(transactionCopy(source).date, source.date)
+    assert.equal(
+        transactionCopy({ ...source, type: "INCOME" }).date,
+        source.date
+    )
+    assert.equal(
+        transferCopy({
+            ...source,
+            sourceId: "bank",
+            destinationId: "cash",
+            destinationAmount: "300.01",
+        }).date,
+        source.date
+    )
+})

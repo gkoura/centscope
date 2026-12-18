@@ -24,7 +24,7 @@ import { rollingTrendBounds } from "@/lib/monthly-trends"
 import { getOwnedMonthlyAnalysis } from "@/lib/monthly-analysis-data"
 import { listOwnedTransferWallets } from "@/lib/transfers"
 import { resolveAccountPeriod } from "@/lib/account-period"
-import { parseTransactionFilters } from "@/lib/transaction-filters"
+import { activityFilters, parseTransactionFilters } from "@/lib/transaction-filters"
 import type { WorkspaceRequest } from "@/lib/workspace-cache-policy"
 
 type Account = Awaited<ReturnType<typeof workspaceAccount>>
@@ -51,7 +51,7 @@ async function transactions(
     }
     const [history, activity] = await Promise.all([
         listOwnedAccountTransactions(accountId, filters),
-        getOwnedAccountActivity(accountId, filters),
+        getOwnedAccountActivity(accountId, activityFilters(filters)),
     ])
     return { history, activity, period, filters }
 }

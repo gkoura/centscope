@@ -36,7 +36,7 @@ Every action requires a fresh preview of the affected counts and exact Posted ba
 
 ### Duplicate a transaction
 
-Open a transaction’s details and choose **Duplicate**. Pick the date, choose **Review copy**, adjust any details, then **Create copy**. Expenses, income and transfers keep their amounts, wallets, category, status and notes where applicable. Each copy is a new standalone transaction with Repeat off. A spread expense keeps its month count and starts spreading in the selected month. The original transaction and series stay unchanged; balances change only when you save a Posted copy.
+Open a transaction’s details and choose **Duplicate**. Keep the original date or choose **Today**, **Yesterday**, or a calendar date, then choose **Review copy**, adjust any details, then **Create copy**. Expenses, income and transfers keep their amounts, wallets, category, status and notes where applicable. Each copy is a new standalone transaction with Repeat off. A spread expense keeps its month count and starts spreading in the selected month. The original transaction and series stay unchanged; balances change only when you save a Posted copy.
 
 ### Recurring transactions
 
@@ -44,7 +44,7 @@ Enable **Repeat** on an expense or income, or edit an existing transaction to st
 
 Schedules with an end date or occurrence count prepare every scheduled copy (up to 10,000 slots). Open-ended schedules maintain a rolling 12-month window, starting from the first date if it is in the future. Opening the account, transaction list, analysis, or recurring page replenishes that window. No cron job, secret, or background scheduler is needed.
 
-Creation is incremental and retry-safe. The first batch is saved with the original transaction; the page automatically prepares the remaining copies and shows progress. Closing the page stops further requests; reopening or choosing **Prepare pending transactions** resumes from the saved cursor. Skipped/deleted copies are never recreated.
+Creation is incremental and retry-safe. The first batch is saved with the original transaction; the page automatically prepares the remaining copies and shows progress. Closing the page stops further requests. Reopening it resumes from the saved cursor. If automatic generation fails, choose **Retry** to resume. Skipped/deleted copies are never recreated.
 
 The editor supports **Only this occurrence**, **This and future occurrences**, and **All occurrences (including past)**. Series edits preserve existing dates, overwrite shared details, and require confirmation because amounts, wallets and Posted/Pending status can change balances. Cadence changes apply only to dates that have not been prepared yet; edit an individual occurrence to change its saved date. Stopping or pausing holds further creation and leaves existing transactions intact. **Skip next** removes the next saved Pending copy, with an audit and retained exclusion slot.
 

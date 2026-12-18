@@ -423,3 +423,21 @@ test("new popup prefetches cannot evict budget period summaries from the persist
     assert.ok(state.queries.some((q) => q.state.data.period === "November"))
     source.clear()
 })
+
+test("through-month caches roll over at month end and keep transaction filters", () => {
+    const query = {
+        view: "through-month",
+        wallet: "a",
+        type: "INCOME",
+        month: "1998-06",
+    }
+    assert.deepEqual(request(query).query, { ...query, month: "2026-11" })
+    assert.notDeepEqual(
+        request(query),
+        canonicalWorkspaceRequest(
+            { resource: "transactions", accountId: "account-a", query },
+            "2026-12-01"
+        )
+    )
+    assert.notDeepEqual(request(query), request({ ...query, view: "all" }))
+})

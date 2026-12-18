@@ -20,7 +20,7 @@ import type { EditScope } from "@/lib/recurrence-input"
 import { ExpenseSpreadFields } from "./expense-spread-fields"
 import type { ExpenseSpread } from "@/lib/expense-spread"
 import type { TransactionDraft } from "@/lib/transaction-duplicate"
-import { useActionState, useState } from "react"
+import { useActionState, useMemo, useState } from "react"
 import {
     createTransaction,
     updateTransaction,
@@ -39,6 +39,11 @@ import {
     ComboboxGroup,
     ComboboxLabel,
 } from "@/components/ui/combobox"
+import {
+    indexSuggestions,
+    matchSuggestions,
+    type NameMatch,
+} from "@/lib/transaction-suggestions"
 import type { TransactionSuggestion } from "@/lib/transaction-input"
 import { StatusSwitch } from "./status-switch"
 import { Button } from "@/components/ui/button"
@@ -253,15 +258,14 @@ export function CreateTransactionForm({
             (category) => category.type === values.type && !category.parentId
         )
         .map((category) => ({ value: category.id, label: category.name }))
-    const matches = suggestions
-        .filter(
-            (suggestion) =>
-                suggestion.type === values.type &&
-                suggestion.name
-                    .toLocaleLowerCase()
-                    .includes(values.name.trim().toLocaleLowerCase())
-        )
-        .slice(0, 6)
+    const nameIndex = useMemo(
+        () => indexSuggestions(suggestions, categories, values.type),
+        [suggestions, categories, values.type]
+    )
+    const matches = useMemo(
+        () => matchSuggestions(nameIndex, values.name, values.type),
+        [nameIndex, values.name, values.type]
+    )
     // Follow refreshed saved order until the user explicitly chooses a wallet.
     const accountWalletId = values.accountWalletId || wallets[0]?.id || ""
     const transactionAmount = walletRows
@@ -354,11 +358,13 @@ export function CreateTransactionForm({
                             htmlFor="transaction-name"
                             label="Name"
                         >
-                            Type a name to reuse a previous transaction’s
-                            category details, or enter a new name.
+                            Search previous names with a few words in any order,
+                            or enter a new name. A suggestion can fill the
+                            category, amount and wallets. You can edit them
+                            before saving.
                         </FieldLabelWithHelp>
                         <input type="hidden" name="name" value={values.name} />
-                        <Combobox<TransactionSuggestion>
+                        <Combobox<NameMatch>
                             key={values.type}
                             items={matches}
                             filter={null}
@@ -375,12 +381,36 @@ export function CreateTransactionForm({
                             }}
                             onValueChange={(suggestion) => {
                                 if (!suggestion) return
+                                const rows = suggestion.allocations
+                                const reuse =
+                                    rows.length > 0 &&
+                                    rows.every((row) =>
+                                        wallets.some(
+                                            (wallet) =>
+                                                wallet.id ===
+                                                row.accountWalletId
+                                        )
+                                    )
+                                if (reuse)
+                                    setWalletRows(rows.length > 1 ? rows : null)
                                 setValues((previous) => ({
                                     ...previous,
                                     name: suggestion.name,
-                                    categoryId: suggestion.categoryId,
-                                    subcategoryId:
-                                        suggestion.subcategoryId ?? "none",
+                                    ...(reuse
+                                        ? {
+                                              accountWalletId:
+                                                  rows[0].accountWalletId,
+                                              amount: walletAmountTotal(rows),
+                                          }
+                                        : {}),
+                                    ...(suggestion.categoryId
+                                        ? {
+                                              categoryId: suggestion.categoryId,
+                                              subcategoryId:
+                                                  suggestion.subcategoryId ??
+                                                  "none",
+                                          }
+                                        : {}),
                                 }))
                             }}
                         >
@@ -391,6 +421,9 @@ export function CreateTransactionForm({
                                 required
                                 maxLength={120}
                                 autoComplete="off"
+                                autoCapitalize="sentences"
+                                autoCorrect="on"
+                                spellCheck={true}
                                 placeholder={
                                     values.type === "EXPENSE"
                                         ? "e.g. Your favourite restaurant"
@@ -408,7 +441,7 @@ export function CreateTransactionForm({
                                     <ComboboxList>
                                         <ComboboxGroup>
                                             <ComboboxLabel>
-                                                Use previous details
+                                                Previous transactions
                                             </ComboboxLabel>
                                             {matches.map((suggestion) => (
                                                 <ComboboxItem
@@ -420,9 +453,8 @@ export function CreateTransactionForm({
                                                             {suggestion.name}
                                                         </span>
                                                         <span className="text-xs text-muted-foreground">
-                                                            {
-                                                                suggestion.categoryLabel
-                                                            }
+                                                            {suggestion.categoryLabel ??
+                                                                "Previous transaction"}
                                                         </span>
                                                     </span>
                                                 </ComboboxItem>

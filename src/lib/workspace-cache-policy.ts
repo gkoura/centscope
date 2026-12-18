@@ -8,8 +8,8 @@ import {
     type TransactionQuery,
 } from "./transaction-filters.ts"
 import { resolveAccountPeriod, periodQuery } from "./account-period.ts"
-// v12 retires paginated snapshots and adds full transaction cards to budget details.
-export const WORKSPACE_CACHE_VERSION = 13
+// v17 adds wallet allocations to transaction name suggestions.
+export const WORKSPACE_CACHE_VERSION = 17
 export const WORKSPACE_CACHE_MAX_AGE = 24 * 60 * 60 * 1000
 export const WORKSPACE_CACHE_MAX_BYTES = 20 * 1024 * 1024
 export const WORKSPACE_CACHE_MAX_QUERIES = 60
@@ -63,6 +63,8 @@ export function canonicalWorkspaceRequest(
             delete values.from
             delete values.to
         }
+        // The rolling cutoff changes each month even when the URL stays the same.
+        if (period.view === "through-month") values.month = period.month
         if (values.wallet)
             values.wallet = String(values.wallet).split(",").sort().join(",")
     } else if (resource === "pendingPayments") {

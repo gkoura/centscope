@@ -57,7 +57,10 @@ export function RecurringSync({ accountId }: { accountId: string }) {
                 <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setAttempt((value) => value + 1)}
+                    onClick={() => {
+                        setState({ message: "Retrying…", error: false })
+                        setAttempt((value) => value + 1)
+                    }}
                 >
                     Retry
                 </Button>

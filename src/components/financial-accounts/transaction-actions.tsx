@@ -42,6 +42,7 @@ export function TransactionActions({
     transaction: {
         id: string
         name: string
+        date: string
         version: number
         status: "POSTED" | "PENDING"
         type: string

@@ -2,7 +2,7 @@ import { validMonth, shiftMonth } from "./expense-spread.ts"
 import type { TransactionQuery } from "./transaction-filters.ts"
 
 export type AccountPeriod = {
-    view: "month" | "year" | "custom" | "all"
+    view: "month" | "year" | "custom" | "all" | "through-month"
     month: string
     year: string
     from: string
@@ -49,6 +49,13 @@ export function resolveAccountPeriod(
     const fallback = periodForMonth(today.slice(0, 7))
     const view =
         value("view") || (value("from") || value("to") ? "custom" : "month")
+    if (view === "through-month")
+        return {
+            ...fallback,
+            view,
+            from: "",
+            label: `Through ${fallback.label}`,
+        }
     if (view === "all")
         return { ...fallback, view, from: "", to: "", label: "All time" }
     if (view === "custom") {
@@ -100,7 +107,8 @@ export function resolveAccountPeriod(
     }
 }
 export function periodQuery(period: AccountPeriod): Record<string, string> {
-    if (period.view === "all") return { view: "all" }
+    if (period.view === "all" || period.view === "through-month")
+        return { view: period.view }
     return period.view === "month"
         ? { view: "month", month: period.month }
         : period.view === "year"
@@ -111,7 +119,7 @@ export function adjacentPeriod(
     period: AccountPeriod,
     offset: number
 ): Record<string, string> | null {
-    if (period.view === "custom" || period.view === "all") return null
+    if (period.view !== "month" && period.view !== "year") return null
     if (period.view === "month") {
         const month = shiftMonth(period.month, offset)
         return validMonth(month) && month >= "0002-01" && month <= "9998-12"

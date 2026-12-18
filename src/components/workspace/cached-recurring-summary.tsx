@@ -11,5 +11,5 @@ export function CachedRecurringSummary({ accountId }: { accountId: string }) {
                 label="Loading recurring transactions…"
             />
         )
-    return <RecurringSummary accountId={accountId} rules={result.data} />
+    return <RecurringSummary rules={result.data} />
 }

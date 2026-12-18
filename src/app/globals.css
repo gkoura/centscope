@@ -700,7 +700,7 @@ a:focus-visible {
 .activity-summary-compact .activity-stat {
     padding: 10px 12px;
 }
-.activity-summary-compact .activity-stat p {
+.activity-summary-compact .activity-stat .activity-amount {
     margin-top: 6px;
 }
 .period-controls {
@@ -991,7 +991,7 @@ a {
     .activity-summary-compact .activity-stat {
         padding: 10px;
     }
-    .activity-summary-compact .activity-stat p {
+    .activity-summary-compact .activity-stat .activity-amount {
         font-size: 12px;
     }
 }
@@ -1337,15 +1337,11 @@ html:has(.app-shell) {
 .transaction-totals-row {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-    padding: 8px;
+    gap: 4px;
+    padding: 4px;
 }
 .transaction-totals-row + .transaction-totals-row {
     border-top: 1px solid var(--border);
-}
-.transaction-totals-row > div + div {
-    padding-left: 8px;
-    border-left: 1px solid var(--border);
 }
 .transaction-toolbar {
     display: flex;
@@ -1418,7 +1414,7 @@ html:has(.app-shell) {
     }
 }
 @media (max-width: 360px) {
-    .transaction-totals-row dd {
+    .transaction-totals-row [data-flow] {
         font-size: 12px;
     }
 }

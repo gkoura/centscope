@@ -236,7 +236,6 @@ export type TransactionSuggestion = {
     id: string
     name: string
     type: "EXPENSE" | "INCOME"
-    categoryId: string
-    subcategoryId: string | null
-    categoryLabel: string
+    categoryId: string | null
+    allocations: TransactionAllocation[]
 }

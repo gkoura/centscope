@@ -3,10 +3,7 @@ import { notFound } from "next/navigation"
 import { getAccessibleFinancialAccount } from "@/lib/financial-accounts"
 import { listOwnedRecurring } from "@/lib/recurring"
 import { formatWalletMoney } from "@/lib/wallet-input"
-import {
-    RecurringControls,
-    SyncRecurringButton,
-} from "@/components/financial-accounts/recurring-controls"
+import { RecurringControls } from "@/components/financial-accounts/recurring-controls"
 import { RecurringSync } from "@/components/financial-accounts/recurring-sync"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -37,7 +34,6 @@ export async function RecurringContent({
                 >
                     Add a repeating transaction
                 </Link>
-                <SyncRecurringButton accountId={id} />
             </div>
             {!rules.length && (
                 <p className="rounded-lg border p-6 text-muted-foreground">

@@ -1,3 +1,4 @@
+import { TransactionTotal } from "./transaction-total"
 import { ArrowDownLeft, ArrowUpRight, TrendingUp } from "lucide-react"
 import { formatWalletMoney } from "@/lib/wallet-input"
 import type { summarizeActivity } from "@/lib/account-summary"
@@ -39,11 +40,13 @@ export function ActivitySummary({
                     >
                         {[
                             {
+                                type: "INCOME" as const,
                                 label: "Income",
                                 amount: total.income,
                                 icon: ArrowDownLeft,
                             },
                             {
+                                type: "EXPENSE" as const,
                                 label: "Expenses",
                                 amount: total.expenses,
                                 icon: ArrowUpRight,
@@ -53,9 +56,13 @@ export function ActivitySummary({
                                 amount: total.net,
                                 icon: TrendingUp,
                             },
-                        ].map(({ label, amount, icon: Icon }) => (
-                            <div key={label} className="activity-stat">
-                                <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        ].map(({ label, amount, icon: Icon, type }) => (
+                            <TransactionTotal
+                                key={label}
+                                type={type}
+                                className="activity-stat min-w-0"
+                            >
+                                <span className="flex items-center gap-1.5 pr-2 text-[11px] text-muted-foreground">
                                     <Icon
                                         data-flow={
                                             label === "Income"
@@ -69,7 +76,7 @@ export function ActivitySummary({
                                     />
                                     {label}
                                 </span>
-                                <p
+                                <span
                                     data-flow={
                                         label === "Income"
                                             ? "income"
@@ -81,11 +88,11 @@ export function ActivitySummary({
                                                   ? undefined
                                                   : "income"
                                     }
-                                    className="mt-2 text-sm font-semibold wrap-break-word tabular-nums sm:text-lg"
+                                    className="activity-amount mt-2 block text-sm font-semibold wrap-break-word tabular-nums sm:text-lg"
                                 >
                                     {formatWalletMoney(amount, total.currency)}
-                                </p>
-                            </div>
+                                </span>
+                            </TransactionTotal>
                         ))}
                     </div>
                 ))

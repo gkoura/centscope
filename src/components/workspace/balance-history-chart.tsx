@@ -19,7 +19,10 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BalanceHistoryHelp } from "./balance-history-help"
 import { formatWalletMoney } from "@/lib/wallet-input"
-import type { smoothedBalanceHistory } from "@/lib/smoothed-balance"
+import {
+    balancePeriod,
+    type smoothedBalanceHistory,
+} from "@/lib/smoothed-balance"
 import {
     Card,
     CardHeader,
@@ -29,7 +32,7 @@ import {
 } from "@/components/ui/card"
 
 const config = {
-    balance: { label: "Smoothed balance", color: "var(--primary)" },
+    balance: { label: "Balance", color: "var(--primary)" },
 } satisfies ChartConfig
 const monthLabel = (month: string, short = false) =>
     new Intl.DateTimeFormat("en", {
@@ -47,29 +50,29 @@ export function BalanceHistoryChart({
     today: string
 }) {
     const [currency, setCurrency] = useState(defaultCurrency)
+    const [mode, setMode] = useState<"smoothed" | "actual">("smoothed")
+    const [range, setRange] = useState<"rolling" | "through-month">("rolling")
     const current =
         series.find((item) => item.currency === currency) ?? series[0]
     if (!current) return null
-    const points = current.points.map((point) => ({
-        ...point,
-        value: Number(point.balance),
-    }))
+    const { points, net } = balancePeriod(current, mode, range)
     const last = points[points.length - 1]
     const currentMonth = today.slice(0, 7)
     const balanceLabel =
-        last.month >= currentMonth
-            ? "Smoothed monthly balance"
-            : "Smoothed end-of-month balance"
+        mode === "actual" ? "Actual balance" : "Smoothed balance"
+    const longRange = points.length > 13
+    const netFlow =
+        net === "0.00" ? undefined : net.startsWith("-") ? "expense" : "income"
     return (
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-1">
-                    <h2>Balance over L12M</h2>
+                    <h2>Balance over time</h2>
                     <BalanceHistoryHelp />
                 </CardTitle>
                 <CardDescription>
-                    {balanceLabel} · {monthLabel(points[0].month)} –{" "}
-                    {monthLabel(last.month)}
+                    {monthLabel(points[0].month)}
+                    {points.length > 1 && ` – ${monthLabel(last.month)}`}
                 </CardDescription>
                 {series.length > 1 && (
                     <Tabs value={current.currency} onValueChange={setCurrency}>
@@ -87,19 +90,67 @@ export function BalanceHistoryChart({
                 )}
             </CardHeader>
             <CardContent className="flex min-w-0 flex-col gap-4">
-                <p className="text-2xl font-semibold tracking-tight tabular-nums">
-                    {formatWalletMoney(last.balance, current.currency)}
-                    <span className="mt-1 block text-xs font-normal tracking-normal text-muted-foreground">
-                        {monthLabel(last.month)}
-                        {last.month >= currentMonth
-                            ? " · recorded entries so far"
-                            : ""}
-                    </span>
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <Tabs
+                        value={mode}
+                        onValueChange={(value) => setMode(value as typeof mode)}
+                    >
+                        <TabsList
+                            aria-label="Balance calculation"
+                            className="group-data-horizontal/tabs:h-auto"
+                        >
+                            <TabsTrigger value="smoothed" className="min-h-10">
+                                Smoothed
+                            </TabsTrigger>
+                            <TabsTrigger value="actual" className="min-h-10">
+                                Actual
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
+                    <Tabs
+                        value={range}
+                        onValueChange={(value) =>
+                            setRange(value as typeof range)
+                        }
+                    >
+                        <TabsList aria-label="Balance period" className="group-data-horizontal/tabs:h-auto">
+                            <TabsTrigger value="rolling" className="min-h-10">
+                                L12M
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="through-month"
+                                className="min-h-10"
+                            >
+                                Through this month
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
+                </div>
+                <div
+                    aria-live="polite"
+                    className="flex flex-wrap items-start justify-between gap-3 tabular-nums"
+                >
+                    <p className="min-w-0 text-2xl font-semibold tracking-tight wrap-anywhere">
+                        <span className="sr-only">{balanceLabel} </span>
+                        {formatWalletMoney(last.balance, current.currency)}
+                        <span className="mt-1 block text-xs font-normal tracking-normal text-muted-foreground">
+                            {monthLabel(last.month)}
+                        </span>
+                    </p>
+                    <p className="min-w-0 text-lg leading-8 font-semibold wrap-anywhere">
+                        <span data-flow={netFlow}>
+                            {netFlow === "income" ? "+" : ""}
+                            {formatWalletMoney(net, current.currency)}
+                        </span>
+                        <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                            Net change
+                        </span>
+                    </p>
+                </div>
                 <ChartContainer
                     config={config}
                     role="group"
-                    aria-label={`Smoothed monthly balances in ${currencySymbol(current.currency)}`}
+                    aria-label={`${balanceLabel} in ${currencySymbol(current.currency)}`}
                     className="aspect-auto h-64 w-full min-w-0 [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-offset-2 [&_.recharts-surface:focus-visible]:outline-ring"
                 >
                     <LineChart
@@ -112,14 +163,17 @@ export function BalanceHistoryChart({
                             dataKey="month"
                             tickLine={false}
                             axisLine={false}
-                            interval={0}
+                            interval={longRange ? "preserveStartEnd" : 0}
+                            minTickGap={12}
                             angle={-45}
                             textAnchor="end"
-                            height={44}
+                            height={longRange ? 56 : 44}
                             tick={{ fontSize: 10 }}
                             tickMargin={8}
                             tickFormatter={(value) =>
-                                monthLabel(String(value), true)
+                                longRange
+                                    ? `${monthLabel(String(value), true)} ’${String(value).slice(2, 4)}`
+                                    : monthLabel(String(value), true)
                             }
                         />
                         <YAxis
@@ -164,23 +218,28 @@ export function BalanceHistoryChart({
                         <Line
                             type="linear"
                             dataKey="value"
-                            name="Smoothed balance"
+                            name={balanceLabel}
                             stroke="var(--color-balance)"
                             strokeWidth={2}
-                            dot={{
-                                r: 3,
-                                fill: "var(--color-balance)",
-                                strokeWidth: 0,
-                            }}
+                            dot={
+                                longRange
+                                    ? false
+                                    : {
+                                          r: 3,
+                                          fill: "var(--color-balance)",
+                                          strokeWidth: 0,
+                                      }
+                            }
                             activeDot={{ r: 5 }}
                             isAnimationActive={false}
                         />
                     </LineChart>
                 </ChartContainer>
                 <p className="text-xs leading-5 text-muted-foreground">
-                    Posted entries only. Spread expenses are allocated across
-                    their assigned months; this doesn’t change your cash
-                    balance. Current and future months may be incomplete.
+                    Posted entries only. This month may be incomplete.{" "}
+                    {mode === "actual"
+                        ? "Expenses count in full in the month paid."
+                        : "Spread expenses count across their assigned months."}
                 </p>
                 <details className="rounded-xl border">
                     <summary className="cursor-pointer px-4 py-3 text-xs font-medium">

@@ -15,7 +15,10 @@ import {
     walletFilterIds,
     type TransactionFilters,
 } from "@/lib/transaction-filters"
-import type { TransactionInput } from "@/lib/transaction-input"
+import type {
+    TransactionInput,
+    TransactionSuggestion,
+} from "@/lib/transaction-input"
 import { validSpread } from "@/lib/expense-spread"
 
 import {
@@ -637,66 +640,33 @@ export async function listOwnedTransactionSuggestions(
     financialAccountId: string
 ) {
     const { ownerId } = await financialAccess(financialAccountId)
-    const entries = await prisma.ledgerEntry.findMany({
-        where: {
-            financialAccountId,
-            accountWallet: {
-                financialAccount: { ownerId, archivedAt: null },
-                wallet: { ownerId: ownerId },
-            },
-            transaction: { type: { in: ["EXPENSE", "INCOME"] } },
-            category: {
-                financialAccountId,
-                archivedAt: null,
-                OR: [{ parentId: null }, { parent: { archivedAt: null } }],
-            },
-        },
-        select: {
-            id: true,
-            transaction: { select: { name: true, type: true } },
-            category: {
-                select: {
-                    id: true,
-                    name: true,
-                    type: true,
-                    parentId: true,
-                    parent: { select: { name: true } },
-                },
-            },
-        },
-        orderBy: [{ transaction: { createdAt: "desc" } }, { id: "desc" }],
-        take: 500,
-    })
-    const seen = new Set<string>()
-    const suggestions: import("@/lib/transaction-input").TransactionSuggestion[] =
-        []
-    for (const entry of entries) {
-        const { category, transaction } = entry
-        if (
-            !category ||
-            (transaction.type !== "EXPENSE" && transaction.type !== "INCOME") ||
-            category.type !== transaction.type
-        )
-            continue
-        const key = JSON.stringify([
-            transaction.type,
-            transaction.name.trim().toLocaleLowerCase(),
-            category.id,
-        ])
-        if (seen.has(key)) continue
-        seen.add(key)
-        suggestions.push({
-            id: entry.id,
-            name: transaction.name,
-            type: transaction.type,
-            categoryId: category.parentId ?? category.id,
-            subcategoryId: category.parentId ? category.id : null,
-            categoryLabel: category.parent
-                ? `${category.parent.name} / ${category.name}`
-                : category.name,
-        })
-    }
-    return suggestions
+    // Deduplicate in Postgres before sending history to the form. Split wallet
+    // entries and recurring copies must not crowd out less recent names.
+    return prisma.$queryRaw<TransactionSuggestion[]>`
+        SELECT history.id, history.name, history.type, history."categoryId",
+            jsonb_agg(jsonb_build_object(
+                'accountWalletId', part."accountWalletId",
+                'amount', abs(part.amount)::numeric(24,2)::text
+            ) ORDER BY part."accountWalletId") AS allocations
+        FROM (
+            SELECT DISTINCT ON (lower(btrim(t.name)), t.type, e."categoryId")
+                e.id, e."transactionId", t.name, t.type::text AS type, e."categoryId", t."createdAt"
+            FROM ledger_entry e
+            JOIN "transaction" t ON t.id = e."transactionId"
+            JOIN account_wallet aw ON aw.id = e."accountWalletId"
+                AND aw."financialAccountId" = e."financialAccountId"
+            JOIN financial_account a ON a.id = e."financialAccountId"
+            JOIN wallet w ON w.id = aw."walletId" AND w."ownerId" = a."ownerId"
+            WHERE e."financialAccountId" = ${financialAccountId}
+              AND a."ownerId" = ${ownerId} AND a."archivedAt" IS NULL
+              AND t.type IN ('EXPENSE', 'INCOME')
+            ORDER BY lower(btrim(t.name)), t.type, e."categoryId", t."createdAt" DESC, e.id DESC
+        ) history
+        JOIN ledger_entry part ON part."transactionId" = history."transactionId"
+            AND part."financialAccountId" = ${financialAccountId}
+        GROUP BY history.id, history.name, history.type, history."categoryId", history."createdAt"
+        ORDER BY history."createdAt" DESC, history.id DESC
+    `
 }
 
 export async function getOwnedEditableTransaction(

@@ -1,7 +1,9 @@
 import { Suspense } from "react"
+import { Repeat2, Wallet } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { SectionLoading } from "@/components/site/section-loading"
-import { AccountWallets } from "./_components/account-sections"
+import { OverviewSection } from "./_components/overview-section"
+import { AccountWallets, AddWalletAction } from "./_components/account-sections"
 import {
     OverviewTools,
     OverviewRecurring,
@@ -37,30 +39,47 @@ export default function AccountPage({
             <Suspense fallback={null}>
                 <OverviewPendingPayments params={params} />
             </Suspense>
-            <details id="wallet-settings" className="wallet-management">
-                <summary className="cursor-pointer rounded-2xl border bg-card px-5 py-4 text-sm font-medium">
-                    Manage wallets{" "}
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        Add, edit & reorder
-                    </span>
-                </summary>
-                <div className="pt-5">
-                    <Suspense
-                        fallback={
-                            <SectionLoading label="Loading wallet settings…" />
-                        }
-                    >
-                        <AccountWallets params={params} />
+            <OverviewSection
+                id="wallet-settings"
+                title="Manage wallets"
+                icon={
+                    <Wallet
+                        className="size-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                    />
+                }
+                action={
+                    <Suspense fallback={<Skeleton className="h-9 w-28" />}>
+                        <AddWalletAction params={params} />
                     </Suspense>
-                </div>
-            </details>
-            <Suspense
-                fallback={
-                    <SectionLoading label="Loading recurring transactions…" />
                 }
             >
-                <OverviewRecurring params={params} />
-            </Suspense>
+                <Suspense
+                    fallback={
+                        <SectionLoading label="Loading wallet settings…" />
+                    }
+                >
+                    <AccountWallets params={params} />
+                </Suspense>
+            </OverviewSection>
+            <OverviewSection
+                id="recurring-summary"
+                title="Recurring transactions"
+                icon={
+                    <Repeat2
+                        className="size-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                    />
+                }
+            >
+                <Suspense
+                    fallback={
+                        <SectionLoading label="Loading recurring transactions…" />
+                    }
+                >
+                    <OverviewRecurring params={params} />
+                </Suspense>
+            </OverviewSection>
         </main>
     )
 }

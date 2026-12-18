@@ -14,7 +14,13 @@ import {
     EmptyTitle,
 } from "@/components/ui/empty"
 
-export function CachedWallets({ accountId }: { accountId: string }) {
+export function CachedWallets({
+    accountId,
+    embedded = false,
+}: {
+    accountId: string
+    embedded?: boolean
+}) {
     const reference = useWorkspaceQuery("reference", accountId)
     const today = useWorkspaceDay()
     if (!reference.data || !today)
@@ -25,6 +31,44 @@ export function CachedWallets({ accountId }: { accountId: string }) {
             />
         )
     const { account, wallets } = reference.data
+    const addWallet = (
+        <Button
+            render={
+                <Link href={`/dashboard/accounts/${account.id}/wallets/new`} />
+            }
+            nativeButton={false}
+        >
+            <PlusIcon data-icon="inline-start" />
+            Add wallet
+        </Button>
+    )
+    const content = wallets.length ? (
+        <WalletCards
+            financialAccountId={account.id}
+            wallets={wallets}
+            today={today}
+        />
+    ) : (
+        <Empty className="border py-10">
+            <EmptyHeader>
+                <EmptyMedia variant="icon">
+                    <WalletIcon />
+                </EmptyMedia>
+                <EmptyTitle>Add your first wallet</EmptyTitle>
+                <EmptyDescription>
+                    Start with a bank account or the cash you keep on hand.
+                </EmptyDescription>
+            </EmptyHeader>
+            {!embedded && <EmptyContent>{addWallet}</EmptyContent>}
+        </Empty>
+    )
+    if (embedded) {
+        return (
+            <div className="rounded-b-2xl bg-muted/40 p-3 sm:p-5">
+                {content}
+            </div>
+        )
+    }
     return (
         <section
             aria-labelledby="wallets-heading"
@@ -34,53 +78,9 @@ export function CachedWallets({ accountId }: { accountId: string }) {
                 <h2 id="wallets-heading" className="text-lg font-semibold">
                     Wallets
                 </h2>
-                {wallets.length ? (
-                    <Button
-                        render={
-                            <Link
-                                href={`/dashboard/accounts/${account.id}/wallets/new`}
-                            />
-                        }
-                        nativeButton={false}
-                    >
-                        <PlusIcon data-icon="inline-start" />
-                        Add wallet
-                    </Button>
-                ) : null}
+                {wallets.length > 0 && addWallet}
             </div>
-            {wallets.length ? (
-                <WalletCards
-                    financialAccountId={account.id}
-                    wallets={wallets}
-                    today={today}
-                />
-            ) : (
-                <Empty className="border py-10">
-                    <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                            <WalletIcon />
-                        </EmptyMedia>
-                        <EmptyTitle>Add your first wallet</EmptyTitle>
-                        <EmptyDescription>
-                            Start with a bank account or the cash you keep on
-                            hand.
-                        </EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
-                        <Button
-                            render={
-                                <Link
-                                    href={`/dashboard/accounts/${account.id}/wallets/new`}
-                                />
-                            }
-                            nativeButton={false}
-                        >
-                            <PlusIcon data-icon="inline-start" />
-                            Add wallet
-                        </Button>
-                    </EmptyContent>
-                </Empty>
-            )}
+            {content}
         </section>
     )
 }

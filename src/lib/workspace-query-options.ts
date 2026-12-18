@@ -1,3 +1,4 @@
+import { activityFilters } from "./transaction-filters.ts"
 import { queryOptions } from "@tanstack/react-query"
 import {
     canonicalWorkspaceRequest,
@@ -79,7 +80,11 @@ export function workspaceQueryOptions<R extends WorkspaceResource>(
                     userId,
                     revision,
                     canonicalWorkspaceRequest(
-                        { ...request, resource: "activity" },
+                        {
+                            ...request,
+                            resource: "activity",
+                            query: activityFilters(request.query ?? {}),
+                        },
                         today
                     )
                 )

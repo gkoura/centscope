@@ -78,7 +78,8 @@ export function PeriodControls({
                         if (value === "custom") {
                             setDialogView("custom")
                             setOpen(true)
-                        } else if (value === "all") navigate({ view: "all" })
+                        } else if (value === "all" || value === "through-month")
+                            navigate({ view: value })
                         else
                             navigate(
                                 value === "year"
@@ -147,7 +148,7 @@ export function PeriodControls({
                             <DialogDescription>
                                 {monthlyOnly
                                     ? "Choose the month to review."
-                                    : "Browse a month, a year, all time, or your own date range."}
+                                    : "Choose which dates to include. Your other filters stay applied."}
                             </DialogDescription>
                         </DialogHeader>
                         <PeriodForm
@@ -216,7 +217,7 @@ function PeriodForm({
                     return
                 }
                 onApply(
-                    view === "all"
+                    view === "all" || view === "through-month"
                         ? { view }
                         : view === "month"
                           ? { view, month }
@@ -233,18 +234,40 @@ function PeriodForm({
                         setView(value as AccountPeriod["view"])
                     }
                 >
-                    <TabsList aria-label="Choose period type">
-                        <TabsTrigger value="month">Month</TabsTrigger>
-                        <TabsTrigger value="year">Year</TabsTrigger>
-                        <TabsTrigger value="custom">Custom</TabsTrigger>
-                        <TabsTrigger value="all">All time</TabsTrigger>
+                    <TabsList
+                        aria-label="Choose period type"
+                        className="grid w-full grid-cols-6 gap-1 group-data-horizontal/tabs:h-auto [&>button]:min-h-9"
+                    >
+                        <TabsTrigger className="col-span-2" value="month">
+                            Month
+                        </TabsTrigger>
+                        <TabsTrigger className="col-span-2" value="year">
+                            Year
+                        </TabsTrigger>
+                        <TabsTrigger className="col-span-2" value="custom">
+                            Custom
+                        </TabsTrigger>
+                        <TabsTrigger
+                            className="col-span-4 whitespace-normal"
+                            value="through-month"
+                        >
+                            Through this month
+                        </TabsTrigger>
+                        <TabsTrigger className="col-span-2" value="all">
+                            All time
+                        </TabsTrigger>
                     </TabsList>
                 </Tabs>
             )}
-            {view === "all" ? (
+            {view === "through-month" ? (
                 <p className="text-sm text-muted-foreground">
-                    Include the full transaction history. Your other filters
-                    stay applied.
+                    Include all transactions up to and including the last day of
+                    the current month.
+                </p>
+            ) : view === "all" ? (
+                <p className="text-sm text-muted-foreground">
+                    Include all transactions, including those scheduled for
+                    future months.
                 </p>
             ) : (
                 <FieldGroup>

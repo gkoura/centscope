@@ -67,3 +67,10 @@ export function toggleWalletFilter(value: string | undefined, id: string) {
         ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
     ).join(",")
 }
+
+/** Keep both flow buttons and net stable when switching the list between them. */
+export function activityFilters<T extends TransactionQuery>(query: T) {
+    return query.type === "INCOME" || query.type === "EXPENSE"
+        ? { ...query, type: undefined }
+        : query
+}

@@ -1,3 +1,4 @@
+import { TransactionTotal } from "./transaction-total"
 import { ChevronDown } from "lucide-react"
 import { balanceTotals, type summarizeActivity } from "@/lib/account-summary"
 import { formatWalletMoney } from "@/lib/wallet-input"
@@ -93,17 +94,21 @@ export function TransactionSummary({
             >
                 {activity.currencies.length ? (
                     activity.currencies.map((total) => (
-                        <dl
+                        <div
+                            role="group"
+                            aria-label={total.currency}
                             key={total.currency}
                             className="transaction-totals-row"
                         >
                             {[
                                 {
+                                    type: "INCOME" as const,
                                     label: pending ? "Pending in" : "Income",
                                     amount: total.income,
                                     flow: "income",
                                 },
                                 {
+                                    type: "EXPENSE" as const,
                                     label: pending ? "Pending out" : "Expenses",
                                     amount: total.expenses,
                                     flow: "expense",
@@ -117,23 +122,27 @@ export function TransactionSummary({
                                           ? undefined
                                           : "income",
                                 },
-                            ].map(({ label, amount, flow }) => (
-                                <div key={label} className="min-w-0">
-                                    <dt className="text-[11px] text-muted-foreground">
+                            ].map(({ label, amount, flow, type }) => (
+                                <TransactionTotal
+                                    key={label}
+                                    type={type}
+                                    className="min-w-0 rounded-lg px-2 py-1.5"
+                                >
+                                    <span className="block pr-3 text-[11px] text-muted-foreground">
                                         {label}
-                                    </dt>
-                                    <dd
+                                    </span>
+                                    <span
                                         data-flow={flow}
-                                        className="mt-0.5 text-sm font-semibold wrap-anywhere tabular-nums"
+                                        className="mt-0.5 block text-sm font-semibold wrap-anywhere tabular-nums"
                                     >
                                         {formatWalletMoney(
                                             amount,
                                             total.currency
                                         )}
-                                    </dd>
-                                </div>
+                                    </span>
+                                </TransactionTotal>
                             ))}
-                        </dl>
+                        </div>
                     ))
                 ) : (
                     <p className="text-xs text-muted-foreground">

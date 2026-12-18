@@ -37,8 +37,9 @@ export async function DuplicateTransactionContent({
     const { id, transactionId } = await params
     const query = await searchParams
     await workspaceAccount(id)
-    const date = query.date ?? new Date().toISOString().slice(0, 10)
-    if (typeof date !== "string" || !validDay(date)) notFound()
+    const date = query.date
+    if (date !== undefined && (typeof date !== "string" || !validDay(date)))
+        notFound()
     if (query.copy !== undefined && !validCopyIntent(query.copy)) notFound()
     const requestId = query.copy ?? randomUUID()
     const returnTo = transactionReturnPath(query.returnTo, id)
@@ -60,7 +61,7 @@ export async function DuplicateTransactionContent({
                 contextAccountId={id}
                 wallets={wallets}
                 requestId={requestId}
-                today={date}
+                today={date ?? originalDate}
                 initialValues={transferCopy(source, date)}
             />
         )
@@ -86,7 +87,7 @@ export async function DuplicateTransactionContent({
                 categories={categories}
                 suggestions={[]}
                 requestId={requestId}
-                today={date}
+                today={date ?? originalDate}
                 initialValues={transactionCopy(source, date)}
             />
         )
@@ -107,7 +108,7 @@ export async function DuplicateTransactionContent({
                     <CardDescription>
                         Original date: {originalDate}. Repeat starts off.
                         {monthCount
-                            ? ` Expense spreading keeps ${monthCount} months and starts in ${date.slice(0, 7)}; you can adjust it below.`
+                            ? ` Expense spreading keeps ${monthCount} months and starts in ${(date ?? originalDate).slice(0, 7)}. You can adjust it below.`
                             : ""}
                     </CardDescription>
                 </CardHeader>

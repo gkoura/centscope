@@ -3,7 +3,7 @@
 This private folder preserves the old `/dashboard/accounts/[id]/recurring` page
 and its async content component. Next.js excludes `_` folders from routing.
 
-The active Overview recurring section now contains **Prepare pending transactions**.
+Overview prepares pending transactions automatically and shows **Retry** only on failure.
 Its existing server actions remain in the sibling `recurring/actions.ts` module,
 which is also used by automatic recurring sync. A folder containing only actions
 exposes no page. Schedule management controls and recurrence calculations remain intact.

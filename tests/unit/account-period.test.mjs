@@ -146,3 +146,24 @@ test("All time ignores stale date parameters and stays selected across account n
         "?view=all"
     )
 })
+
+test("through this month includes all history and rolls forward with today", () => {
+    const query = {
+        view: "through-month",
+        month: "1999-02",
+        from: today,
+        to: today,
+    }
+    const period = resolveAccountPeriod(query, "2024-02-04")
+    assert.equal(period.from, "")
+    assert.equal(period.to, "2024-02-29")
+    assert.equal(period.label, "Through February 2024")
+    assert.equal(adjacentPeriod(period, -1), null)
+    assert.equal(adjacentPeriod(period, 1), null)
+    assert.equal(periodEntryDate(period, "2024-02-04"), "2024-02-04")
+    assert.deepEqual(periodQuery(period), { view: "through-month" })
+    assert.equal(
+        resolveAccountPeriod(periodQuery(period), "2025-01-01").to,
+        "2025-01-31"
+    )
+})

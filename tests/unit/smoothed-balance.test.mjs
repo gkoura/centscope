@@ -1,6 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { smoothedBalanceHistory } from "../../src/lib/smoothed-balance.ts"
+import {
+    balancePeriod,
+    smoothedBalanceHistory,
+} from "../../src/lib/smoothed-balance.ts"
 import {
     monthlyShare,
     moneyCents,
@@ -96,4 +99,40 @@ test("balance history always includes eleven consecutive months and retains olde
     assert.equal(january.points.length, 11)
     assert.equal(january.points[0].month, "2025-02")
     assert.equal(january.points.at(-1).month, "2025-12")
+})
+
+test("balance modes and ranges calculate net from before the first displayed month", () => {
+    const [eur, usd] = smoothedBalanceHistory(
+        [
+            entry({
+                type: "OPENING_BALANCE",
+                date: "2023-02-01",
+                amount: "1000.00",
+            }),
+            entry({ type: "INCOME", date: "2025-12-01", amount: "200.00" }),
+            entry({
+                date: "2026-12-01",
+                amount: "-300.01",
+                spread: { startMonth: "2026-12", monthCount: 3 },
+            }),
+            entry({ date: "2027-01-01", amount: "-20.00" }),
+            entry({ status: "PENDING", date: "2020-05-01" }),
+        ],
+        "2026-12",
+        ["EUR", "USD"],
+        "2025-12",
+        true
+    )
+    const actual = balancePeriod(eur, "actual", "rolling")
+    assert.equal(actual.points.length, 13)
+    assert.equal(actual.points.at(-1).balance, "899.99")
+    assert.equal(actual.net, "-100.01")
+    assert.equal(balancePeriod(eur, "smoothed", "rolling").net, "99.99")
+    const all = balancePeriod(eur, "actual", "through-month")
+    assert.equal(all.points[0].month, "2023-02")
+    assert.equal(all.points.at(-1).month, "2026-12")
+    assert.equal(all.net, "899.99")
+    assert.equal(balancePeriod(eur, "smoothed", "through-month").net, "1099.99")
+    assert.equal(balancePeriod(usd, "actual", "through-month").net, "0.00")
+    assert.equal(balancePeriod(usd, "actual", "through-month").points.length, 1)
 })
