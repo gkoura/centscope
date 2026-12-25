@@ -34,6 +34,14 @@ Recurring entries offer **Only selected occurrences**, **This and future occurre
 
 Every action requires a fresh preview of the affected counts and exact Posted balance changes. Posting Pending FX transfers additionally requires actual sent/received amounts for each transfer. Changes commit together, reject stale previews, retain audits, and support identical retries after an interrupted response. Deletion is permanent and removes both transfer legs together.
 
+### Spread expenses by subcategory
+
+In **Categories**, expand an expense category and edit a subcategory. Set **Default spread** to the payment month or January of the payment year. Choose **6** or **12** months, or enter any duration from 2 to 120 months. Select **Off** to stop applying the default. These settings are shared by the account.
+
+New expenses pick up the default when you choose the subcategory or a matching name suggestion. Under **Extras**, change the schedule or uncheck **Spread over time** for one expense. For a trip booked in advance, keep the payment date and choose January of the travel year as the start month. Changing a default leaves saved transactions and existing repeat schedules alone.
+
+Open a transaction to see its spread period and monthly cost. If the payment repeats, the same card shows the frequency and dates. A range such as €83.33–€83.34 means the first months receive the extra cents.
+
 ### Duplicate a transaction
 
 Open a transaction’s details and choose **Duplicate**. Keep the original date or choose **Today**, **Yesterday**, or a calendar date, then choose **Review copy**, adjust any details, then **Create copy**. Expenses, income and transfers keep their amounts, wallets, category, status and notes where applicable. Each copy is a new standalone transaction with Repeat off. A spread expense keeps its month count and starts spreading in the selected month. The original transaction and series stay unchanged; balances change only when you save a Posted copy.

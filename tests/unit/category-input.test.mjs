@@ -13,6 +13,35 @@ function form(fields) {
     return data
 }
 
+test("only expense subcategories can request an automatic spread", () => {
+    const fields = {
+        financialAccountId: "account",
+        parentId: "travel",
+        name: "Trips",
+        type: "EXPENSE",
+        defaultSpreadStart: "january",
+        defaultSpreadMonths: "12",
+    }
+    const { data } = validateCategoryInput(form(fields))
+    assert.equal(data.defaultSpreadMonths, 12)
+    assert.equal(data.defaultSpreadFromJanuary, true)
+    for (const patch of [
+        { parentId: "" },
+        { type: "INCOME" },
+        { defaultSpreadStart: "nextYear" },
+        { defaultSpreadStart: "off" },
+        { defaultSpreadMonths: "" },
+        { defaultSpreadMonths: "1" },
+        { defaultSpreadMonths: "2.5" },
+        { defaultSpreadMonths: "121" },
+    ]) {
+        assert.ok(
+            validateCategoryInput(form({ ...fields, ...patch })).errors
+                ?.defaultSpreadMonths
+        )
+    }
+})
+
 test("new accounts start with distinct expense/income root categories and no subcategories", () => {
     assert.equal(defaultCategories.length, 9)
     assert.equal(

@@ -1,6 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
+    categorySpread,
+    readCategorySpread,
+    spreadDetails,
     monthlyShare,
     moneyCents,
     centsMoney,
@@ -9,6 +12,71 @@ import {
 } from "../../src/lib/expense-spread.ts"
 import { analyzeMonth } from "../../src/lib/monthly-analysis.ts"
 import { validateTransactionInput } from "../../src/lib/transaction-input.ts"
+
+test("the popup and preview use the same cent allocation and inclusive end month", () => {
+    const schedule = { startMonth: "2026-12", monthCount: 6 }
+    for (const amount of ["-100.00", "100.00"]) {
+        assert.deepEqual(spreadDetails(amount, schedule), {
+            endMonth: "2027-05",
+            first: "16.67",
+            last: "16.66",
+        })
+    }
+    assert.deepEqual(spreadDetails("-240.00", schedule), {
+        endMonth: "2027-05",
+        first: "40.00",
+        last: "40.00",
+    })
+})
+
+test("subcategory defaults follow the expense date and selected start rule", () => {
+    const form = new FormData()
+    const subcategory = { parentId: "big", type: "EXPENSE" }
+    for (const months of [2, 6, 12, 17, 120]) {
+        form.set("defaultSpreadMonths", String(months))
+        form.set("defaultSpreadStart", "payment")
+        const category = { ...subcategory, ...readCategorySpread(form) }
+        assert.deepEqual(categorySpread(category, "2026-09-11"), {
+            startMonth: "2026-09",
+            monthCount: months,
+        })
+        form.set("defaultSpreadStart", "january")
+        const annual = { ...subcategory, ...readCategorySpread(form) }
+        assert.deepEqual(categorySpread(annual, "2027-03-04"), {
+            startMonth: "2027-01",
+            monthCount: months,
+        })
+        assert.equal(
+            categorySpread({ ...annual, type: "INCOME" }, "2027-03-04"),
+            null
+        )
+        assert.equal(
+            categorySpread({ ...annual, parentId: null }, "2027-03-04"),
+            null
+        )
+    }
+})
+
+test("missing settings preserve a preset, Off clears it and incomplete defaults fail", () => {
+    const form = new FormData()
+    assert.equal(readCategorySpread(form), undefined)
+    form.set("defaultSpreadStart", "payment")
+    assert.equal(readCategorySpread(form), null)
+    form.set("defaultSpreadStart", "off")
+    const cleared = readCategorySpread(form)
+    assert.deepEqual(cleared, {
+        defaultSpreadMonths: null,
+        defaultSpreadFromJanuary: false,
+    })
+    assert.equal(
+        categorySpread(
+            { ...cleared, type: "EXPENSE", parentId: "big" },
+            "2026-09-11"
+        ),
+        null
+    )
+    assert.equal(categorySpread(undefined, "2026-09-11"), null)
+})
 
 test("six gym allocations equal the original payment without ledger movements", () => {
     const spread = { startMonth: "2026-11", monthCount: 6 }

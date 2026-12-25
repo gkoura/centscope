@@ -2,6 +2,7 @@
 
 import { revalidateWorkspacePath } from "@/lib/workspace-cache-invalidation"
 import { isCategoryIconKey } from "@/lib/category-icons"
+import { readCategorySpread } from "@/lib/expense-spread"
 import { Prisma } from "@/generated/prisma/client"
 import { requireVerifiedSession } from "@/lib/auth/session"
 import {
@@ -91,7 +92,14 @@ export async function renameCategory(
         const iconKey = rawIcon === "" ? null : rawIcon
         if (iconKey !== null && !isCategoryIconKey(iconKey))
             return { errors: { iconKey: "Choose an icon from the list." } }
-        await changeOwnedCategory({ ...input, iconKey }, false)
+        const spread = readCategorySpread(form)
+        if (spread === null)
+            return {
+                errors: {
+                    defaultSpreadMonths: "Choose a start and 2–120 months.",
+                },
+            }
+        await changeOwnedCategory({ ...input, iconKey, spread }, false)
     } catch (error) {
         return { message: errorMessage(error) }
     }

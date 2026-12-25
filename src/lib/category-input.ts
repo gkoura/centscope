@@ -1,4 +1,8 @@
 import { isCategoryIconKey, seededCategoryIcons } from "./category-icons.ts"
+import {
+    readCategorySpread,
+    type CategorySpreadDefaults,
+} from "./expense-spread.ts"
 export const categoryTypes = [
     { value: "EXPENSE", label: "Expense" },
     { value: "INCOME", label: "Income" },
@@ -25,7 +29,7 @@ export const defaultCategories = [
     })),
 ]
 
-export type CategoryInput = {
+export type CategoryInput = Partial<CategorySpreadDefaults> & {
     iconKey?: string | null
     financialAccountId: string
     name: string
@@ -57,7 +61,14 @@ export function validateCategoryInput(
     const type = text(form, "type")
     const parentId = text(form, "parentId") || null
     const iconKey = text(form, "iconKey") || null
+    const spread = readCategorySpread(form)
     const errors: NonNullable<CategoryFormState["errors"]> = {}
+    if (
+        spread === null ||
+        (spread?.defaultSpreadMonths && (!parentId || type !== "EXPENSE"))
+    )
+        errors.defaultSpreadMonths =
+            "Choose 2–120 months for an expense subcategory."
     if (
         (iconKey !== null && !isCategoryIconKey(iconKey)) ||
         (form.has("iconKey") && typeof form.get("iconKey") !== "string")
@@ -79,6 +90,7 @@ export function validateCategoryInput(
             type: type as CategoryInput["type"],
             parentId,
             iconKey,
+            ...spread,
         },
     }
 }

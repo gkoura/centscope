@@ -126,6 +126,11 @@ Unimplemented FX, wallet sharing, history corrections and broader audit policies
 - DELETED audit snapshots are bulk inserted and all wallet transactions are removed atomically; ledger entries cascade and live audit references become null. Deletion snapshots include original request fingerprints/idempotency keys, current money/status/date/notes and wallet/category names, plus walletDeleted=true.
 - Wallet/allocation rows are retained with archivedAt as internal deletion markers, preserving provenance and preventing stale creation retries from reusing wallet IDs. No active wallet or financial entries remain. Completed retries return without duplicate audits. These deletion markers are not exposed as a restore workflow. No new schema/migration or automatic FK cascade on wallets is required; application authorization and explicit atomic transaction deletion remain mandatory.
 
+## Subcategory spread defaults (2026-12-24)
+
+- Migration `20261224100000_subcategory_spread_defaults` adds `Category.defaultSpreadMonths` and `Category.defaultSpreadFromJanuary`. The `category_spread_default` check permits a duration of 2–120 months only on expense subcategories. A null duration requires the January flag to be false. Existing categories start with spreading off.
+- The new expense form uses the payment month or January of the payment year as its starting point. The submitted transaction owns its final schedule. Changing the account's default does not rewrite expenses, copies, imports or recurring templates.
+
 ## Expense spreading and monthly analysis (2026-11-04)
 
 - `ExpenseSpread` is an optional one-to-one transaction companion. Its transaction ID is the primary key and cascades on deletion. It never creates ledger entries or recurrence occurrences. Existing wallet balances continue to use the original signed POSTED entry exactly once.

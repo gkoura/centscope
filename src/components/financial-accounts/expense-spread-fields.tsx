@@ -1,64 +1,57 @@
 "use client"
 
-import { useState } from "react"
-import {
-    type ExpenseSpread,
-    validSpread,
-    monthlyShare,
-    shiftMonth,
-} from "@/lib/expense-spread"
+import { validSpread, spreadDetails } from "@/lib/expense-spread"
 import { formatWalletMoney } from "@/lib/wallet-input"
 import { normalizeDecimalInput } from "@/lib/decimal-input"
 import { FieldHelp } from "@/components/ui/field-help"
 import { MonthPicker } from "@/components/ui/month-picker"
-import { Input } from "@/components/ui/input"
+import { SpreadDuration } from "./spread-duration"
 import { Field, FieldLabel, FieldError } from "@/components/ui/field"
 
+export type SpreadDraft = {
+    enabled: boolean
+    startMonth: string
+    count: string
+}
+
 export function ExpenseSpreadFields({
-    initial,
-    onEnabledChange,
-    date,
+    value,
+    onChange,
+    hasSavedSpread,
     amount,
     currency,
     type,
     error,
     seriesScope = false,
 }: {
-    initial?: ExpenseSpread | null
-    onEnabledChange?: (enabled: boolean) => void
-    date: string
+    value: SpreadDraft
+    onChange: (value: SpreadDraft) => void
+    hasSavedSpread: boolean
     amount: string
     currency: string
     type: string
     error?: string
     seriesScope?: boolean
 }) {
-    const [enabled, setEnabled] = useState(Boolean(initial))
-    const [start, setStart] = useState(initial?.startMonth ?? "")
-    const [count, setCount] = useState(String(initial?.monthCount ?? 6))
-    const spread = {
-        startMonth: start || date.slice(0, 7),
-        monthCount: Number(count),
-    }
+    const { enabled, startMonth, count } = value
+    const spread = { startMonth, monthCount: Number(count) }
     let preview = ""
     const normalizedAmount = normalizeDecimalInput(amount)
     if (validSpread(spread) && /^\d+(?:\.\d{1,2})?$/.test(normalizedAmount)) {
-        const first = monthlyShare(normalizedAmount, spread, spread.startMonth)
-        const last = monthlyShare(
+        const { first, last, endMonth } = spreadDetails(
             normalizedAmount,
-            spread,
-            shiftMonth(spread.startMonth, spread.monthCount - 1)
+            spread
         )
-        preview = `${formatWalletMoney(first, currency)}${first === last ? "" : `–${formatWalletMoney(last, currency)}`} per month · ${spread.startMonth} to ${shiftMonth(spread.startMonth, spread.monthCount - 1)}`
+        preview = `${formatWalletMoney(last, currency)}${first === last ? "" : `–${formatWalletMoney(first, currency)}`} / mo · ${spread.startMonth} – ${endMonth}`
     }
     if (type !== "EXPENSE")
-        return initial || enabled ? (
+        return hasSavedSpread || enabled ? (
             <p className="text-sm text-muted-foreground">
                 Saving as income removes expense spreading.
             </p>
         ) : null
     return (
-        <div className="flex flex-col gap-3">
+        <div className="@container flex flex-col gap-3">
             <Field>
                 <div className="flex items-center gap-1">
                     <FieldLabel
@@ -70,12 +63,12 @@ export function ExpenseSpreadFields({
                             type="checkbox"
                             name="spreadEnabled"
                             checked={enabled}
-                            onChange={(event) => {
-                                setEnabled(event.target.checked)
-                                onEnabledChange?.(event.target.checked)
-                                if (event.target.checked && !start)
-                                    setStart(date.slice(0, 7))
-                            }}
+                            onChange={(event) =>
+                                onChange({
+                                    ...value,
+                                    enabled: event.target.checked,
+                                })
+                            }
                         />
                         Spread over time
                     </FieldLabel>
@@ -88,44 +81,46 @@ export function ExpenseSpreadFields({
             </Field>
             {enabled && (
                 <>
-                    <Field>
-                        <FieldLabel htmlFor="spread-start">
-                            Start month
-                        </FieldLabel>
-                        <MonthPicker
-                            id="spread-start"
-                            label="Spread start"
-                            name="spreadStartMonth"
-                            value={spread.startMonth}
-                            onChange={setStart}
-                            aria-invalid={Boolean(error)}
-                        />
-                    </Field>
-                    <Field>
-                        <FieldLabel htmlFor="spread-count">
-                            Number of months
-                        </FieldLabel>
-                        <Input
-                            id="spread-count"
-                            name="spreadMonthCount"
-                            type="number"
-                            min={2}
-                            max={120}
-                            step={1}
-                            value={count}
-                            onChange={(event) => setCount(event.target.value)}
-                            required
-                            aria-invalid={Boolean(error)}
-                        />
-                    </Field>
+                    <div className="grid grid-cols-2 items-end gap-2 @sm:gap-4">
+                        <Field className="min-w-0">
+                            <FieldLabel htmlFor="spread-start">
+                                Start month
+                            </FieldLabel>
+                            <MonthPicker
+                                compact
+                                id="spread-start"
+                                label="Spread start"
+                                name="spreadStartMonth"
+                                value={spread.startMonth}
+                                onChange={(startMonth) =>
+                                    onChange({ ...value, startMonth })
+                                }
+                                aria-invalid={Boolean(error)}
+                            />
+                        </Field>
+                        <Field className="min-w-0">
+                            <FieldLabel htmlFor="spread-count">
+                                Months
+                            </FieldLabel>
+                            <SpreadDuration
+                                id="spread-count"
+                                name="spreadMonthCount"
+                                count={count}
+                                onChange={(count) =>
+                                    onChange({ ...value, count })
+                                }
+                                invalid={Boolean(error)}
+                            />
+                        </Field>
+                    </div>
                     <p
-                        className="text-sm text-muted-foreground"
+                        className="text-xs text-muted-foreground @xs:text-sm"
                         aria-live="polite"
                     >
                         {preview ||
                             "Enter an amount and schedule to preview the split."}
                     </p>
-                    {seriesScope && initial && (
+                    {seriesScope && hasSavedSpread && (
                         <Field>
                             <FieldLabel htmlFor="apply-spread-to-series">
                                 <input

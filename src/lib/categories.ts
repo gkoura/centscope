@@ -13,6 +13,7 @@ import {
     type CategoryInput,
 } from "@/lib/category-input"
 import type { Prisma } from "@/generated/prisma/client"
+import type { CategorySpreadDefaults } from "@/lib/expense-spread"
 
 export class CategoryWriteError extends Error {}
 
@@ -36,6 +37,8 @@ export async function listOwnedAccountCategories(financialAccountId: string) {
             id: true,
             name: true,
             iconKey: true,
+            defaultSpreadMonths: true,
+            defaultSpreadFromJanuary: true,
             type: true,
             parentId: true,
             updatedAt: true,
@@ -116,6 +119,7 @@ export async function changeOwnedCategory(
         expectedUpdatedAt: string
         name: string
         iconKey?: string | null
+        spread?: CategorySpreadDefaults
     },
     archive: boolean
 ) {
@@ -135,11 +139,19 @@ export async function changeOwnedCategory(
                     archivedAt: true,
                     updatedAt: true,
                     parentId: true,
+                    type: true,
                 },
             })
             if (!category || (category.archivedAt && !archive))
                 throw new CategoryWriteError("This category is unavailable.")
             if (category.archivedAt && archive) return
+            if (
+                input.spread?.defaultSpreadMonths &&
+                (!category.parentId || category.type !== "EXPENSE")
+            )
+                throw new CategoryWriteError(
+                    "Only expense subcategories can have a default spread."
+                )
             if (category.updatedAt.toISOString() !== input.expectedUpdatedAt)
                 throw new CategoryWriteError(
                     "This category changed. Refresh the page before trying again."
@@ -164,6 +176,7 @@ export async function changeOwnedCategory(
                     ? { archivedAt: updatedAt, updatedAt }
                     : {
                           name: input.name,
+                          ...input.spread,
                           ...(input.iconKey !== undefined
                               ? { iconKey: input.iconKey }
                               : {}),

@@ -221,23 +221,25 @@ model AccountWallet {
 }
 
 model Category {
-  iconKey            String?
-  sortOrder          Int                       @default(0)
-  id                 String                    @id @default(cuid())
-  financialAccountId String
-  financialAccount   FinancialAccount          @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
-  name               String
-  type               CategoryType
-  parentId           String?
+  defaultSpreadMonths      Int?
+  defaultSpreadFromJanuary Boolean                   @default(false)
+  iconKey                  String?
+  sortOrder                Int                       @default(0)
+  id                       String                    @id @default(cuid())
+  financialAccountId       String
+  financialAccount         FinancialAccount          @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  name                     String
+  type                     CategoryType
+  parentId                 String?
   // Composite FK prevents a subcategory from belonging to another account.
-  parent             Category?                 @relation("CategoryHierarchy", fields: [parentId, financialAccountId], references: [id, financialAccountId], onDelete: Restrict, onUpdate: NoAction)
-  children           Category[]                @relation("CategoryHierarchy")
-  archivedAt         DateTime?                 @db.Timestamptz(3)
-  createdAt          DateTime                  @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime                  @updatedAt @db.Timestamptz(3)
-  entries            LedgerEntry[]
-  recurrenceRules    RecurrenceRule[]
-  budgetSelections   RecurringBudgetCategory[]
+  parent                   Category?                 @relation("CategoryHierarchy", fields: [parentId, financialAccountId], references: [id, financialAccountId], onDelete: Restrict, onUpdate: NoAction)
+  children                 Category[]                @relation("CategoryHierarchy")
+  archivedAt               DateTime?                 @db.Timestamptz(3)
+  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime                  @updatedAt @db.Timestamptz(3)
+  entries                  LedgerEntry[]
+  recurrenceRules          RecurrenceRule[]
+  budgetSelections         RecurringBudgetCategory[]
 
   @@unique([id, financialAccountId])
   @@index([financialAccountId, type])

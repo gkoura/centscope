@@ -166,7 +166,18 @@ test("budget details return all contributing cards with matching amounts, permis
         occurredAt: new Date("2026-10-10T00:00:00Z"),
         notes: "Source payment",
         expenseSpread: { startMonth: "2026-10", monthCount: 2 },
-        occurrence: { ruleId: "repeat" },
+        occurrence: {
+            ruleId: "repeat",
+            rule: {
+                frequency: "MONTHLY",
+                interval: 2,
+                startsAt: new Date("2026-10-10T00:00:00Z"),
+                endsAt: null,
+                endAfter: 6,
+                pausedAt: new Date("2026-11-02T00:00:00Z"),
+                stoppedAt: null,
+            },
+        },
     }
     mock.reset([spread])
     const smoothed = await getBudgetTransactions(
@@ -180,7 +191,29 @@ test("budget details return all contributing cards with matching amounts, permis
     assert.equal(smoothed.transactions[0].allocations.length, 1)
     assert.equal(smoothed.transactions[0].date, "2026-10-10")
     assert.equal(smoothed.transactions[0].notes, "Source payment")
-    assert.equal(smoothed.transactions[0].occurrence.ruleId, "repeat")
+    const history = await listOwnedAccountTransactions("account")
+    assert.deepEqual(smoothed.transactions[0].occurrence, {
+        ruleId: "repeat",
+        frequency: "MONTHLY",
+        interval: 2,
+        startsOn: "2026-10-10",
+        endsOn: null,
+        endAfter: 6,
+        paused: true,
+        stopped: false,
+    })
+    assert.deepEqual(
+        history.transactions[0].occurrence,
+        smoothed.transactions[0].occurrence
+    )
+    assert.deepEqual(
+        history.transactions[0].expenseSpread,
+        spread.expenseSpread
+    )
+    const selected = mock.queries.at(-1).include.occurrence.select.rule.select
+    assert.equal(selected.frequency, true)
+    assert.equal(selected.notes, undefined)
+    assert.equal(selected.amount, undefined)
 })
 
 test("split history shows selected shares once and keeps the full authorized breakdown", async () => {

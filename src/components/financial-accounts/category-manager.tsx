@@ -590,6 +590,19 @@ export function CategoryManager({
                                                                             {
                                                                                 child.name
                                                                             }
+                                                                            {child.defaultSpreadMonths && (
+                                                                                <span className="block text-xs text-muted-foreground">
+                                                                                    Spread{" "}
+                                                                                    {
+                                                                                        child.defaultSpreadMonths
+                                                                                    }{" "}
+                                                                                    mo
+                                                                                    from{" "}
+                                                                                    {child.defaultSpreadFromJanuary
+                                                                                        ? "January"
+                                                                                        : "payment"}
+                                                                                </span>
+                                                                            )}
                                                                         </span>
                                                                     </div>
                                                                     <CategoryEditor

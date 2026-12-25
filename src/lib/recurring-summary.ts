@@ -14,12 +14,12 @@ export type RecurringSummaryItem = {
     paused: boolean
 }
 
-export function recurringSummaryDescription(
-    rule: Pick<
-        RecurringSummaryItem,
-        "frequency" | "interval" | "startsOn" | "endsOn" | "endAfter" | "paused"
-    >
-): string {
+type Schedule = Pick<
+    RecurringSummaryItem,
+    "frequency" | "interval" | "startsOn" | "endsOn" | "endAfter"
+>
+
+export function recurringSchedule(rule: Schedule) {
     const units = {
         DAILY: ["Daily", "days"],
         WEEKLY: ["Weekly", "weeks"],
@@ -40,6 +40,13 @@ export function recurringSummaryDescription(
                   rule.endAfter - 1
               )
             : null)
+    return { cadence, endsOn }
+}
+
+export function recurringSummaryDescription(
+    rule: Schedule & { paused: boolean }
+): string {
+    const { cadence, endsOn } = recurringSchedule(rule)
     const end = endsOn ? ` until ${endsOn.split("-").reverse().join("/")}` : ""
     return `${cadence}${end}${rule.paused ? " · Paused" : ""}`
 }

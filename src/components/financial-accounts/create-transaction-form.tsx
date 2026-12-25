@@ -17,8 +17,12 @@ import { TransactionCategoryPicker } from "./transaction-category-picker"
 import { RecurrenceFields, type RecurrenceEditing } from "./recurrence-fields"
 import { RecurrenceEditScope } from "./recurrence-edit-scope"
 import type { EditScope } from "@/lib/recurrence-input"
-import { ExpenseSpreadFields } from "./expense-spread-fields"
-import type { ExpenseSpread } from "@/lib/expense-spread"
+import { ExpenseSpreadFields, type SpreadDraft } from "./expense-spread-fields"
+import {
+    categorySpread,
+    type CategorySpreadDefaults,
+    type ExpenseSpread,
+} from "@/lib/expense-spread"
 import type { TransactionDraft } from "@/lib/transaction-duplicate"
 import { useActionState, useMemo, useState } from "react"
 import {
@@ -140,7 +144,7 @@ function TransactionSelect({
     )
 }
 
-type CategoryChoice = {
+type CategoryChoice = CategorySpreadDefaults & {
     id: string
     name: string
     type: "EXPENSE" | "INCOME"
@@ -194,7 +198,7 @@ export function CreateTransactionForm({
     const [repeatEnabled, setRepeatEnabled] = useState(
         Boolean(editing?.recurrence)
     )
-    const [spreadEnabled, setSpreadEnabled] = useState(Boolean(initial?.spread))
+    const [spreadOverride, setSpreadOverride] = useState<SpreadDraft>()
     const [editScope, setEditScope] = useState<EditScope | "">(
         editing?.recurrence ? "" : "ONLY"
     )
@@ -251,6 +255,21 @@ export function CreateTransactionForm({
             ? initial.allocations
             : null
     )
+    // Follow the selected category and date until the user makes an explicit
+    // choice. Edits and copies always start with their own saved schedule.
+    const defaultSpread = initial
+        ? initial.spread
+        : values.type === "EXPENSE"
+          ? categorySpread(
+                categories.find((c) => c.id === values.subcategoryId),
+                values.date
+            )
+          : null
+    const spread = spreadOverride ?? {
+        enabled: Boolean(defaultSpread),
+        startMonth: defaultSpread?.startMonth ?? values.date.slice(0, 7),
+        count: String(defaultSpread?.monthCount ?? 6),
+    }
     const update = (key: keyof typeof values, value: string) =>
         setValues((previous) => ({ ...previous, [key]: value }))
     const options = categories
@@ -571,14 +590,14 @@ export function CreateTransactionForm({
                                 />
                             }
                         >
-                            <span>
+                            <span className="min-w-0 text-left whitespace-normal">
                                 Extras
                                 <span className="ml-2 text-xs font-normal text-muted-foreground">
                                     {[
                                         repeatEnabled ? "Repeats" : "",
-                                        spreadEnabled &&
+                                        spread.enabled &&
                                         values.type === "EXPENSE"
-                                            ? "Spread"
+                                            ? `Spread ${spread.count} mo`
                                             : "",
                                         values.notes.trim() ? "Note added" : "",
                                     ]
@@ -617,9 +636,9 @@ export function CreateTransactionForm({
                                     onScopeChange={setEditScope}
                                 />
                                 <ExpenseSpreadFields
-                                    initial={initial?.spread}
-                                    onEnabledChange={setSpreadEnabled}
-                                    date={values.date}
+                                    value={spread}
+                                    onChange={setSpreadOverride}
+                                    hasSavedSpread={Boolean(initial?.spread)}
                                     amount={transactionAmount}
                                     currency={currency}
                                     type={values.type}

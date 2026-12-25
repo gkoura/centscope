@@ -6,7 +6,22 @@ import { movementInclude } from "@/lib/transfer-core"
 export const transactionViewInclude = {
     entries: { include: movementInclude },
     expenseSpread: true,
-    occurrence: { select: { ruleId: true } },
+    occurrence: {
+        select: {
+            ruleId: true,
+            rule: {
+                select: {
+                    frequency: true,
+                    interval: true,
+                    startsAt: true,
+                    endsAt: true,
+                    endAfter: true,
+                    pausedAt: true,
+                    stoppedAt: true,
+                },
+            },
+        },
+    },
 } satisfies Prisma.TransactionInclude
 
 type TransactionRow = Prisma.TransactionGetPayload<{
@@ -93,6 +108,7 @@ export function transactionView(
               (e) => owned(e) && e.financialAccountId === financialAccountId
           )
         : [entry]
+    const rule = row.occurrence?.rule
     return {
         id: row.id,
         name: row.name,
@@ -101,7 +117,19 @@ export function transactionView(
         notes: row.notes,
         version: row.version,
         expenseSpread: row.expenseSpread,
-        occurrence: row.occurrence,
+        occurrence:
+            row.occurrence && rule
+                ? {
+                      ruleId: row.occurrence.ruleId,
+                      frequency: rule.frequency,
+                      interval: rule.interval,
+                      startsOn: rule.startsAt.toISOString().slice(0, 10),
+                      endsOn: rule.endsAt?.toISOString().slice(0, 10) ?? null,
+                      endAfter: rule.endAfter,
+                      paused: Boolean(rule.pausedAt),
+                      stopped: Boolean(rule.stoppedAt),
+                  }
+                : null,
         date: row.occurredAt.toISOString().slice(0, 10),
         amount: signedEntryTotal(matchingEntries),
         totalAmount: signedEntryTotal(fullEntries),

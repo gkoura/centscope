@@ -124,6 +124,8 @@ erDiagram
         DateTime createdAt
     }
     Category {
+        Int defaultSpreadMonths "nullable"
+        Boolean defaultSpreadFromJanuary
         String iconKey "nullable"
         Int sortOrder
         String id PK

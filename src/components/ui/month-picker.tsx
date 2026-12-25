@@ -18,6 +18,7 @@ export function MonthPicker({
     value,
     onChange,
     label = "Month",
+    compact = false,
     disabled,
     "aria-invalid": invalid,
 }: {
@@ -26,6 +27,7 @@ export function MonthPicker({
     value: string
     onChange: (value: string) => void
     label?: string
+    compact?: boolean
     disabled?: boolean
     "aria-invalid"?: boolean
 }) {
@@ -51,12 +53,21 @@ export function MonthPicker({
             ),
         [numericYear, todayYear]
     )
+    const selectClass = compact
+        ? "w-full [&>select]:h-11 [&>select]:pr-3 [&>select]:pl-0.5 [&>svg]:right-0.5 [&>svg]:size-3 @xs:[&>select]:pr-5 @xs:[&>select]:pl-2 @xs:[&>svg]:right-1"
+        : "w-full [&>select]:h-10"
     return (
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_7rem] gap-2">
+        <div
+            className={
+                compact
+                    ? "grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-1 @xs:gap-2"
+                    : "grid min-w-0 grid-cols-[minmax(0,1fr)_7rem] gap-2"
+            }
+        >
             {name && <input type="hidden" name={name} value={value} />}
             <NativeSelect
                 id={id}
-                className="w-full [&>select]:h-10"
+                className={selectClass}
                 value={month}
                 disabled={disabled}
                 aria-label={`${label} month`}
@@ -72,12 +83,12 @@ export function MonthPicker({
                 )}
                 {months.map((item) => (
                     <NativeSelectOption key={item.value} value={item.value}>
-                        {item.label}
+                        {compact ? item.label.slice(0, 3) : item.label}
                     </NativeSelectOption>
                 ))}
             </NativeSelect>
             <NativeSelect
-                className="w-full [&>select]:h-10"
+                className={selectClass}
                 value={year}
                 disabled={disabled}
                 aria-label={`${label} year`}

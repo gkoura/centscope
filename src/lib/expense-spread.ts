@@ -1,5 +1,56 @@
 export type ExpenseSpread = { startMonth: string; monthCount: number }
 
+export type CategorySpreadDefaults = {
+    defaultSpreadMonths: number | null
+    defaultSpreadFromJanuary: boolean
+}
+
+/** Missing fields leave an existing setting alone. Off explicitly clears it. */
+export function readCategorySpread(
+    form: FormData
+): CategorySpreadDefaults | undefined | null {
+    const start = form.get("defaultSpreadStart")
+    const months = form.get("defaultSpreadMonths")
+    if (start === null && months === null) return undefined
+    if (start === "off" && months === null)
+        return { defaultSpreadMonths: null, defaultSpreadFromJanuary: false }
+    if (
+        (start !== "payment" && start !== "january") ||
+        typeof months !== "string" ||
+        !/^\d+$/.test(months) ||
+        !validSpreadDuration(Number(months))
+    )
+        return null
+    return {
+        defaultSpreadMonths: Number(months),
+        defaultSpreadFromJanuary: start === "january",
+    }
+}
+
+export function categorySpread(
+    category:
+        | (CategorySpreadDefaults & { type: string; parentId: string | null })
+        | undefined,
+    date: string
+): ExpenseSpread | null {
+    if (
+        !category?.parentId ||
+        category.type !== "EXPENSE" ||
+        !category.defaultSpreadMonths
+    )
+        return null
+    return {
+        startMonth: category.defaultSpreadFromJanuary
+            ? `${date.slice(0, 4)}-01`
+            : date.slice(0, 7),
+        monthCount: category.defaultSpreadMonths,
+    }
+}
+
+function validSpreadDuration(months: number) {
+    return Number.isInteger(months) && months >= 2 && months <= 120
+}
+
 export function validMonth(month: string): boolean {
     return /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(month)
 }
@@ -11,9 +62,7 @@ export function shiftMonth(month: string, offset: number): string {
 export function validSpread(spread: ExpenseSpread): boolean {
     return (
         validMonth(spread.startMonth) &&
-        Number.isInteger(spread.monthCount) &&
-        spread.monthCount >= 2 &&
-        spread.monthCount <= 120 &&
+        validSpreadDuration(spread.monthCount) &&
         validMonth(shiftMonth(spread.startMonth, spread.monthCount - 1))
     )
 }
@@ -43,4 +92,15 @@ export function monthlyShare(
     return centsMoney(
         total / count + (BigInt(offset) < total % count ? BigInt(1) : BigInt(0))
     )
+}
+
+/** Present a positive cost for both form amounts and signed ledger totals. */
+export function spreadDetails(amount: string, spread: ExpenseSpread) {
+    const cost = amount.replace(/^-/, "")
+    const endMonth = shiftMonth(spread.startMonth, spread.monthCount - 1)
+    return {
+        endMonth,
+        first: monthlyShare(cost, spread, spread.startMonth),
+        last: monthlyShare(cost, spread, endMonth),
+    }
 }

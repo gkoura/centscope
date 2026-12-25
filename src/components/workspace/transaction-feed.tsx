@@ -14,6 +14,8 @@ import {
 } from "lucide-react"
 import type { listOwnedAccountTransactions } from "@/lib/transactions"
 import { formatWalletMoney } from "@/lib/wallet-input"
+import { spreadDetails } from "@/lib/expense-spread"
+import { recurringSchedule } from "@/lib/recurring-summary"
 import { TransactionActions } from "@/components/financial-accounts/transaction-actions"
 import { TransactionStatusForm } from "@/components/financial-accounts/transaction-status-form"
 import { TransferStatusForm } from "@/components/financial-accounts/transfer-status-form"
@@ -30,6 +32,79 @@ import { Badge } from "@/components/ui/badge"
 type Transaction = Awaited<
     ReturnType<typeof listOwnedAccountTransactions>
 >["transactions"][number]
+
+const monthFormat = new Intl.DateTimeFormat("en-GB", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+})
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+})
+
+function TransactionSchedule({ transaction }: { transaction: Transaction }) {
+    const { expenseSpread, occurrence, totalAmount, currency } = transaction
+    if (!expenseSpread && !occurrence) return null
+    const spread = expenseSpread && spreadDetails(totalAmount, expenseSpread)
+    const repeat = occurrence && recurringSchedule(occurrence)
+    return (
+        <dl className="divide-y rounded-xl border px-3 text-sm">
+            {expenseSpread && spread && (
+                <div className="py-3">
+                    <dt className="flex items-center gap-2 font-medium">
+                        <CalendarRange
+                            className="size-4 text-muted-foreground"
+                            aria-hidden="true"
+                        />
+                        Spread · {expenseSpread.monthCount} months
+                    </dt>
+                    <dd className="mt-1 pl-6 wrap-anywhere text-muted-foreground tabular-nums">
+                        {monthFormat.format(new Date(expenseSpread.startMonth))}{" "}
+                        – {monthFormat.format(new Date(spread.endMonth))}
+                        <br />
+                        {formatWalletMoney(spread.last, currency)}
+                        {spread.first !== spread.last &&
+                            `–${formatWalletMoney(spread.first, currency)}`}{" "}
+                        per month
+                    </dd>
+                </div>
+            )}
+            {occurrence && repeat && (
+                <div className="py-3">
+                    <dt className="flex items-center gap-2 font-medium">
+                        <Repeat2
+                            className="size-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                        />
+                        Repeat · {repeat.cadence}
+                        {occurrence.stopped
+                            ? " · Stopped"
+                            : occurrence.paused
+                              ? " · Paused"
+                              : ""}
+                    </dt>
+                    <dd className="mt-1 pl-6 text-muted-foreground">
+                        {repeat.endsOn && !occurrence.stopped
+                            ? `${dateFormat.format(new Date(occurrence.startsOn))} – ${dateFormat.format(new Date(repeat.endsOn))}`
+                            : `From ${dateFormat.format(new Date(occurrence.startsOn))}${occurrence.stopped ? "" : " · No end date"}`}
+                        {!!occurrence.endAfter && !occurrence.stopped && (
+                            <span className="block">
+                                {occurrence.endAfter}{" "}
+                                {occurrence.endAfter === 1
+                                    ? "occurrence"
+                                    : "occurrences"}
+                            </span>
+                        )}
+                    </dd>
+                </div>
+            )}
+        </dl>
+    )
+}
+
 export function TransactionFeed<T extends Transaction>({
     accountId,
     transactions,
@@ -364,7 +439,7 @@ export function TransactionFeed<T extends Transaction>({
                                     selected.currency
                                 )}
                             </p>
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap gap-2 empty:hidden">
                                 {(selected.type === "INCOME" ||
                                     selected.type === "EXPENSE") && (
                                     <Badge
@@ -391,16 +466,6 @@ export function TransactionFeed<T extends Transaction>({
                                         {selected.status === "POSTED"
                                             ? "Posted"
                                             : "Pending"}
-                                    </Badge>
-                                )}
-                                {selected.occurrence && (
-                                    <Badge variant="outline">Recurring</Badge>
-                                )}
-                                {selected.expenseSpread && (
-                                    <Badge variant="outline">
-                                        Spread over{" "}
-                                        {selected.expenseSpread.monthCount}{" "}
-                                        months
                                     </Badge>
                                 )}
                             </div>
@@ -491,6 +556,7 @@ export function TransactionFeed<T extends Transaction>({
                                     </p>
                                 </div>
                             )}
+                            <TransactionSchedule transaction={selected} />
                             {selected.notes && (
                                 <p className="text-sm leading-7 wrap-break-word whitespace-pre-wrap">
                                     {selected.notes}

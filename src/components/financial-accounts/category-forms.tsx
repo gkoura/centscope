@@ -1,6 +1,8 @@
 "use client"
 
 import { CategoryIconPicker } from "./category-icon-picker"
+import { SpreadDuration } from "./spread-duration"
+import type { CategorySpreadDefaults } from "@/lib/expense-spread"
 import { useActionState, useState, useEffect } from "react"
 import {
     archiveCategory,
@@ -19,6 +21,7 @@ import {
 } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
     AlertDialog,
     AlertDialogAction,
@@ -39,7 +42,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 
-export type CategoryChoice = {
+export type CategoryChoice = CategorySpreadDefaults & {
     iconKey?: string | null
     id: string
     name: string
@@ -59,6 +62,69 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 
 const initialState: CategoryFormState = {}
+
+function CategorySpreadFields({
+    defaults,
+    error,
+}: {
+    defaults?: CategorySpreadDefaults
+    error?: string
+}) {
+    const [start, setStart] = useState(
+        !defaults?.defaultSpreadMonths
+            ? "off"
+            : defaults.defaultSpreadFromJanuary
+              ? "january"
+              : "payment"
+    )
+    const [months, setMonths] = useState(
+        String(defaults?.defaultSpreadMonths ?? 6)
+    )
+    return (
+        <div className="@container flex flex-col gap-3">
+            <Field>
+                <FieldLabel htmlFor="default-spread-start">
+                    Default spread
+                </FieldLabel>
+                <NativeSelect
+                    className="w-full [&>select]:h-11"
+                    id="default-spread-start"
+                    name="defaultSpreadStart"
+                    value={start}
+                    onChange={(event) => setStart(event.target.value)}
+                    aria-describedby="default-spread-description"
+                >
+                    <NativeSelectOption value="off">Off</NativeSelectOption>
+                    <NativeSelectOption value="payment">
+                        From payment month
+                    </NativeSelectOption>
+                    <NativeSelectOption value="january">
+                        January (payment year)
+                    </NativeSelectOption>
+                </NativeSelect>
+                <FieldDescription id="default-spread-description">
+                    Applies to new expenses. Change it or turn it off for one
+                    expense under Extras.
+                </FieldDescription>
+            </Field>
+            {start !== "off" && (
+                <Field>
+                    <FieldLabel htmlFor="default-spread-months">
+                        Months
+                    </FieldLabel>
+                    <SpreadDuration
+                        id="default-spread-months"
+                        name="defaultSpreadMonths"
+                        count={months}
+                        onChange={setMonths}
+                        invalid={Boolean(error)}
+                    />
+                </Field>
+            )}
+            {error && <FieldError role="alert">{error}</FieldError>}
+        </div>
+    )
+}
 
 export function CreateCategoryForm({
     financialAccountId,
@@ -220,6 +286,11 @@ export function CreateCategoryForm({
                         <FieldError>{state.errors.parentId}</FieldError>
                     ) : null}
                 </Field>
+                {type === "EXPENSE" && selectedParentId !== "root" && (
+                    <CategorySpreadFields
+                        error={state.errors?.defaultSpreadMonths}
+                    />
+                )}
                 <CategoryIconPicker
                     batch
                     inherits={selectedParentId !== "root"}
@@ -277,12 +348,8 @@ export function CategoryEditor({
     disabled?: boolean
     parentIconKey?: string | null
     financialAccountId: string
-    category: {
-        id: string
-        name: string
-        parentId: string | null
+    category: CategoryChoice & {
         updatedAt: string
-        iconKey?: string | null
     }
 }) {
     const [renameState, rename, renaming] = useActionState(
@@ -353,6 +420,12 @@ export function CategoryEditor({
                                 </FieldError>
                             ) : null}
                         </Field>
+                        {category.parentId && category.type === "EXPENSE" && (
+                            <CategorySpreadFields
+                                defaults={category}
+                                error={renameState.errors?.defaultSpreadMonths}
+                            />
+                        )}
                         <CategoryIconPicker
                             key={`${category.id}-${category.updatedAt}`}
                             defaultValue={category.iconKey}
