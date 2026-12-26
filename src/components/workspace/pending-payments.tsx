@@ -1,3 +1,5 @@
+import { useState } from "react"
+import { TransactionDetailsDialog } from "./transaction-feed"
 import Link from "next/link"
 import { ArrowRight, CircleAlert, Repeat2 } from "lucide-react"
 import {
@@ -11,10 +13,8 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatWalletMoney } from "@/lib/wallet-input"
-import {
-    pendingPaymentsHref,
-    type summarizePendingPayments,
-} from "@/lib/pending-payments"
+import { pendingPaymentsHref } from "@/lib/pending-payments"
+import type { getOwnedPendingPayments } from "@/lib/pending-payments-data"
 import { cn } from "@/lib/utils"
 
 const dateLabel = (date: string) =>
@@ -30,8 +30,10 @@ export function PendingPayments({
     summary,
 }: {
     accountId: string
-    summary: ReturnType<typeof summarizePendingPayments>
+    summary: Awaited<ReturnType<typeof getOwnedPendingPayments>>
 }) {
+    const [selectedId, setSelectedId] = useState<string | null>(null)
+    const selected = summary.items.find((payment) => payment.id === selectedId)
     if (summary.count === 0) return null
 
     const href = pendingPaymentsHref(accountId, summary)
@@ -68,7 +70,7 @@ export function PendingPayments({
                     first.
                 </CardDescription>
                 {summary.count > 0 && (
-                    <div className="bg-expense/5 flex flex-wrap gap-x-6 gap-y-3 rounded-xl px-4 py-3">
+                    <div className="flex flex-wrap gap-x-6 gap-y-3 rounded-xl bg-expense/5 px-4 py-3">
                         {summary.totals.map((total) => (
                             <div key={total.currency} className="min-w-0">
                                 <p className="text-xs text-muted-foreground">
@@ -91,26 +93,30 @@ export function PendingPayments({
                         {summary.items.map((payment) => {
                             return (
                                 <li key={payment.id}>
-                                    <Link
-                                        href={`/dashboard/accounts/${accountId}/transactions/${payment.transactionId}/edit?${new URLSearchParams({ returnTo: href })}`}
+                                    <button
+                                        type="button"
+                                        aria-haspopup="dialog"
+                                        onClick={() =>
+                                            setSelectedId(payment.id)
+                                        }
                                         className={cn(
-                                            "group flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:flex-row sm:items-center sm:justify-between",
+                                            "group flex w-full flex-col gap-3 px-5 py-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:flex-row sm:items-center sm:justify-between",
                                             "bg-expense/5"
                                         )}
                                     >
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <p className="text-sm font-medium wrap-break-word">
+                                        <span className="min-w-0 flex-1">
+                                            <span className="flex flex-wrap items-center gap-2">
+                                                <span className="text-sm font-medium wrap-break-word">
                                                     {payment.name}
-                                                </p>
+                                                </span>
                                                 {payment.recurring && (
                                                     <Badge variant="outline">
                                                         <Repeat2 data-icon="inline-start" />
                                                         Repeats
                                                     </Badge>
                                                 )}
-                                            </div>
-                                            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                                            </span>
+                                            <span className="mt-1 block text-xs leading-5 text-muted-foreground">
                                                 <span className="wrap-break-word">
                                                     {payment.walletName}
                                                 </span>{" "}
@@ -118,9 +124,9 @@ export function PendingPayments({
                                                 <time dateTime={payment.date}>
                                                     {dateLabel(payment.date)}
                                                 </time>
-                                            </p>
-                                        </div>
-                                        <div className="flex min-w-0 items-center justify-between gap-3 sm:max-w-[50%] sm:justify-end">
+                                            </span>
+                                        </span>
+                                        <span className="flex min-w-0 items-center justify-between gap-3 sm:max-w-[50%] sm:justify-end">
                                             <Badge variant="overdue">
                                                 <CircleAlert data-icon="inline-start" />
                                                 {payment.due.label}
@@ -138,8 +144,8 @@ export function PendingPayments({
                                                 className="size-4 shrink-0 text-muted-foreground"
                                                 aria-hidden="true"
                                             />
-                                        </div>
-                                    </Link>
+                                        </span>
+                                    </button>
                                 </li>
                             )
                         })}
@@ -164,6 +170,12 @@ export function PendingPayments({
                     </Button>
                 </CardFooter>
             )}
+            <TransactionDetailsDialog
+                accountId={accountId}
+                selected={selected?.transaction}
+                returnTo={href}
+                onClose={() => setSelectedId(null)}
+            />
         </Card>
     )
 }

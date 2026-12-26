@@ -2,7 +2,6 @@ import { centsMoney, moneyCents } from "./expense-spread.ts"
 
 export type PendingPayment = {
     id: string
-    transactionId: string
     name: string
     date: string
     amount: string
@@ -29,8 +28,8 @@ export function paymentDue(date: string, today: string) {
             : { state: "upcoming" as const, label: `Due in ${days} days` }
 }
 
-export function summarizePendingPayments(
-    payments: PendingPayment[],
+export function summarizePendingPayments<T extends PendingPayment>(
+    payments: T[],
     today: string
 ) {
     const sorted = payments

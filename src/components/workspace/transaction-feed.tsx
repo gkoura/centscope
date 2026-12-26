@@ -105,6 +105,17 @@ function TransactionSchedule({ transaction }: { transaction: Transaction }) {
     )
 }
 
+const dayLabel = (date: string) =>
+    new Intl.DateTimeFormat("en", {
+        weekday: "long",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+    })
+        .format(new Date(`${date}T00:00:00Z`))
+        .replace(/, (\d{4})$/, " $1")
+
 export function TransactionFeed<T extends Transaction>({
     accountId,
     transactions,
@@ -134,16 +145,6 @@ export function TransactionFeed<T extends Transaction>({
         rows.push(transaction)
         days.set(transaction.date, rows)
     }
-    const dayLabel = (date: string) =>
-        new Intl.DateTimeFormat("en", {
-            weekday: "long",
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-            timeZone: "UTC",
-        })
-            .format(new Date(`${date}T00:00:00Z`))
-            .replace(/, (\d{4})$/, " $1")
     return (
         <>
             <div className="flex flex-col gap-6">
@@ -405,223 +406,228 @@ export function TransactionFeed<T extends Transaction>({
                     </section>
                 ))}
             </div>
-            <Dialog
-                open={Boolean(selected)}
-                onOpenChange={(open) => {
-                    if (!open) setSelectedId(null)
-                }}
-            >
-                <DialogContent className="max-h-[85dvh] overflow-y-auto">
-                    {selected && (
-                        <>
-                            <DialogHeader>
-                                <DialogTitle className="pr-6 leading-6 wrap-break-word">
-                                    {selected.name}
-                                </DialogTitle>
-                                <DialogDescription>
-                                    {dayLabel(selected.date)} ·{" "}
-                                    {selected.walletName}
-                                </DialogDescription>
-                            </DialogHeader>
-                            <p
-                                data-flow={
-                                    selected.type === "INCOME"
-                                        ? "income"
-                                        : selected.type === "EXPENSE"
-                                          ? "expense"
-                                          : undefined
-                                }
-                                className="text-3xl font-semibold tracking-tight wrap-break-word tabular-nums"
-                            >
-                                {selected.type === "INCOME" ? "+" : ""}
-                                {formatWalletMoney(
-                                    selected.totalAmount,
-                                    selected.currency
-                                )}
-                            </p>
-                            <div className="flex flex-wrap gap-2 empty:hidden">
-                                {(selected.type === "INCOME" ||
-                                    selected.type === "EXPENSE") && (
-                                    <Badge
-                                        variant="outline"
-                                        data-flow={
-                                            selected.type === "INCOME"
-                                                ? "income"
-                                                : "expense"
-                                        }
-                                    >
-                                        {selected.type === "INCOME"
-                                            ? "Income"
-                                            : "Expense"}
-                                    </Badge>
-                                )}
-                                {!selected.canChangeStatus && (
-                                    <Badge
-                                        variant={
-                                            selected.status === "POSTED"
-                                                ? "secondary"
-                                                : "outline"
-                                        }
-                                    >
-                                        {selected.status === "POSTED"
-                                            ? "Posted"
-                                            : "Pending"}
-                                    </Badge>
-                                )}
-                            </div>
-                            {selected.isSplit && (
-                                <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
-                                    <p className="font-medium">
-                                        Wallet breakdown
-                                    </p>
-                                    {selected.walletAllocations.map(
-                                        (allocation) => (
-                                            <div
-                                                key={allocation.accountWalletId}
-                                                className="flex justify-between gap-3"
-                                            >
-                                                <span className="min-w-0 wrap-anywhere">
-                                                    {allocation.walletName}
-                                                </span>
-                                                <span className="shrink-0 tabular-nums">
-                                                    {formatWalletMoney(
-                                                        allocation.amount,
-                                                        allocation.currency
-                                                    )}
-                                                </span>
-                                            </div>
-                                        )
-                                    )}
-                                    {selected.amount !==
-                                        selected.totalAmount && (
-                                        <p className="text-xs text-muted-foreground">
-                                            {formatWalletMoney(
-                                                selected.amount,
-                                                selected.currency
-                                            )}{" "}
-                                            in selected wallets
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-                            {selected.category && (
-                                <p className="text-sm text-muted-foreground">
-                                    <CategoryIcon
-                                        iconKey={selected.categoryIconKey}
-                                        parentIconKey={
-                                            selected.parentCategoryIconKey
-                                        }
-                                        className="mr-2 inline-block align-middle"
-                                    />
-                                    {selected.category}
-                                </p>
-                            )}
-                            {selected.transfer && (
-                                <div className="rounded-xl bg-muted p-4 text-sm leading-7">
-                                    <p>
-                                        From{" "}
-                                        {selected.transfer.source.accountName} ·{" "}
-                                        {selected.transfer.source.walletName}
-                                    </p>
-                                    <p>
-                                        To{" "}
-                                        {
-                                            selected.transfer.destination
-                                                .accountName
-                                        }{" "}
-                                        ·{" "}
-                                        {
-                                            selected.transfer.destination
-                                                .walletName
-                                        }
-                                    </p>
-                                    <p className="font-medium">
-                                        {selected.transfer.source.available
-                                            ? formatWalletMoney(
-                                                  selected.transfer.source
-                                                      .amount,
-                                                  selected.transfer.source
-                                                      .currency
-                                              )
-                                            : "Other account"}{" "}
-                                        →{" "}
-                                        {selected.transfer.destination.available
-                                            ? formatWalletMoney(
-                                                  selected.transfer.destination
-                                                      .amount,
-                                                  selected.transfer.destination
-                                                      .currency
-                                              )
-                                            : "Other account"}
-                                    </p>
-                                </div>
-                            )}
-                            <TransactionSchedule transaction={selected} />
-                            {selected.notes && (
-                                <p className="text-sm leading-7 wrap-break-word whitespace-pre-wrap">
-                                    {selected.notes}
-                                </p>
-                            )}
-                            {renderDetails?.(selected)}
-                            <div className="mt-2 flex flex-col items-start gap-4 border-t pt-5">
-                                {selected.canChangeStatus ? (
-                                    <>
-                                        {selected.transfer ? (
-                                            <TransferStatusForm
-                                                key={`${selected.id}:${selected.version}`}
-                                                financialAccountId={accountId}
-                                                transaction={{
-                                                    ...selected,
-                                                    transfer: selected.transfer,
-                                                }}
-                                            />
-                                        ) : (
-                                            <TransactionStatusForm
-                                                key={`${selected.id}:${selected.version}`}
-                                                financialAccountId={accountId}
-                                                transactionId={selected.id}
-                                                name={selected.name}
-                                                status={selected.status}
-                                                version={selected.version}
-                                            />
-                                        )}
-                                        {[
-                                            "EXPENSE",
-                                            "INCOME",
-                                            "TRANSFER",
-                                        ].includes(selected.type) && (
-                                            <TransactionActions
-                                                key={`actions:${selected.id}:${selected.version}`}
-                                                financialAccountId={accountId}
-                                                transaction={selected}
-                                                returnTo={returnTo}
-                                                onEdit={() =>
-                                                    setSelectedId(null)
-                                                }
-                                            />
-                                        )}
-                                        {selected.type ===
-                                            "OPENING_BALANCE" && (
-                                            <Link
-                                                href={`/dashboard/accounts/${accountId}#wallet-settings`}
-                                                className="text-sm text-primary"
-                                            >
-                                                Edit in wallet settings →
-                                            </Link>
-                                        )}
-                                    </>
-                                ) : (
-                                    <p className="text-xs text-muted-foreground">
-                                        This entry is read-only because one of
-                                        its wallets or accounts is no longer
-                                        available.
-                                    </p>
-                                )}
-                            </div>
-                        </>
-                    )}
-                </DialogContent>
-            </Dialog>
+            <TransactionDetailsDialog
+                accountId={accountId}
+                selected={selected}
+                returnTo={returnTo}
+                renderDetails={renderDetails}
+                onClose={() => setSelectedId(null)}
+            />
         </>
+    )
+}
+
+export function TransactionDetailsDialog<T extends Transaction>({
+    accountId,
+    selected,
+    returnTo,
+    renderDetails,
+    onClose,
+}: {
+    accountId: string
+    selected: T | undefined
+    returnTo: string
+    renderDetails?: (transaction: T) => ReactNode
+    onClose: () => void
+}) {
+    return (
+        <Dialog
+            open={Boolean(selected)}
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+        >
+            <DialogContent className="max-h-[85dvh] overflow-y-auto">
+                {selected && (
+                    <>
+                        <DialogHeader>
+                            <DialogTitle className="pr-6 leading-6 wrap-break-word">
+                                {selected.name}
+                            </DialogTitle>
+                            <DialogDescription>
+                                {dayLabel(selected.date)} ·{" "}
+                                {selected.walletName}
+                            </DialogDescription>
+                        </DialogHeader>
+                        <p
+                            data-flow={
+                                selected.type === "INCOME"
+                                    ? "income"
+                                    : selected.type === "EXPENSE"
+                                      ? "expense"
+                                      : undefined
+                            }
+                            className="text-3xl font-semibold tracking-tight wrap-break-word tabular-nums"
+                        >
+                            {selected.type === "INCOME" ? "+" : ""}
+                            {formatWalletMoney(
+                                selected.totalAmount,
+                                selected.currency
+                            )}
+                        </p>
+                        <div className="flex flex-wrap gap-2 empty:hidden">
+                            {(selected.type === "INCOME" ||
+                                selected.type === "EXPENSE") && (
+                                <Badge
+                                    variant="outline"
+                                    data-flow={
+                                        selected.type === "INCOME"
+                                            ? "income"
+                                            : "expense"
+                                    }
+                                >
+                                    {selected.type === "INCOME"
+                                        ? "Income"
+                                        : "Expense"}
+                                </Badge>
+                            )}
+                            {!selected.canChangeStatus && (
+                                <Badge
+                                    variant={
+                                        selected.status === "POSTED"
+                                            ? "secondary"
+                                            : "outline"
+                                    }
+                                >
+                                    {selected.status === "POSTED"
+                                        ? "Posted"
+                                        : "Pending"}
+                                </Badge>
+                            )}
+                        </div>
+                        {selected.isSplit && (
+                            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+                                <p className="font-medium">Wallet breakdown</p>
+                                {selected.walletAllocations.map(
+                                    (allocation) => (
+                                        <div
+                                            key={allocation.accountWalletId}
+                                            className="flex justify-between gap-3"
+                                        >
+                                            <span className="min-w-0 wrap-anywhere">
+                                                {allocation.walletName}
+                                            </span>
+                                            <span className="shrink-0 tabular-nums">
+                                                {formatWalletMoney(
+                                                    allocation.amount,
+                                                    allocation.currency
+                                                )}
+                                            </span>
+                                        </div>
+                                    )
+                                )}
+                                {selected.amount !== selected.totalAmount && (
+                                    <p className="text-xs text-muted-foreground">
+                                        {formatWalletMoney(
+                                            selected.amount,
+                                            selected.currency
+                                        )}{" "}
+                                        in selected wallets
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                        {selected.category && (
+                            <p className="text-sm text-muted-foreground">
+                                <CategoryIcon
+                                    iconKey={selected.categoryIconKey}
+                                    parentIconKey={
+                                        selected.parentCategoryIconKey
+                                    }
+                                    className="mr-2 inline-block align-middle"
+                                />
+                                {selected.category}
+                            </p>
+                        )}
+                        {selected.transfer && (
+                            <div className="rounded-xl bg-muted p-4 text-sm leading-7">
+                                <p>
+                                    From {selected.transfer.source.accountName}{" "}
+                                    · {selected.transfer.source.walletName}
+                                </p>
+                                <p>
+                                    To{" "}
+                                    {selected.transfer.destination.accountName}{" "}
+                                    · {selected.transfer.destination.walletName}
+                                </p>
+                                <p className="font-medium">
+                                    {selected.transfer.source.available
+                                        ? formatWalletMoney(
+                                              selected.transfer.source.amount,
+                                              selected.transfer.source.currency
+                                          )
+                                        : "Other account"}{" "}
+                                    →{" "}
+                                    {selected.transfer.destination.available
+                                        ? formatWalletMoney(
+                                              selected.transfer.destination
+                                                  .amount,
+                                              selected.transfer.destination
+                                                  .currency
+                                          )
+                                        : "Other account"}
+                                </p>
+                            </div>
+                        )}
+                        <TransactionSchedule transaction={selected} />
+                        {selected.notes && (
+                            <p className="text-sm leading-7 wrap-break-word whitespace-pre-wrap">
+                                {selected.notes}
+                            </p>
+                        )}
+                        {renderDetails?.(selected)}
+                        <div className="mt-2 flex flex-col items-start gap-4 border-t pt-5">
+                            {selected.canChangeStatus ? (
+                                <>
+                                    {selected.transfer ? (
+                                        <TransferStatusForm
+                                            key={`${selected.id}:${selected.version}`}
+                                            financialAccountId={accountId}
+                                            transaction={{
+                                                ...selected,
+                                                transfer: selected.transfer,
+                                            }}
+                                        />
+                                    ) : (
+                                        <TransactionStatusForm
+                                            key={`${selected.id}:${selected.version}`}
+                                            financialAccountId={accountId}
+                                            transactionId={selected.id}
+                                            name={selected.name}
+                                            status={selected.status}
+                                            version={selected.version}
+                                        />
+                                    )}
+                                    {["EXPENSE", "INCOME", "TRANSFER"].includes(
+                                        selected.type
+                                    ) && (
+                                        <TransactionActions
+                                            key={`actions:${selected.id}:${selected.version}`}
+                                            financialAccountId={accountId}
+                                            transaction={selected}
+                                            returnTo={returnTo}
+                                            onEdit={onClose}
+                                        />
+                                    )}
+                                    {selected.type === "OPENING_BALANCE" && (
+                                        <Link
+                                            href={`/dashboard/accounts/${accountId}#wallet-settings`}
+                                            className="text-sm text-primary"
+                                        >
+                                            Edit in wallet settings →
+                                        </Link>
+                                    )}
+                                </>
+                            ) : (
+                                <p className="text-xs text-muted-foreground">
+                                    This entry is read-only because one of its
+                                    wallets or accounts is no longer available.
+                                </p>
+                            )}
+                        </div>
+                    </>
+                )}
+            </DialogContent>
+        </Dialog>
     )
 }
