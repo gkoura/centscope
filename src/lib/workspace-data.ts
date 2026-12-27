@@ -1,4 +1,6 @@
 import "server-only"
+import { financialAccess } from "@/lib/financial-access"
+import { prisma } from "@/lib/prisma"
 import {
     getRecurringBudgets,
     getBudgetComparison,
@@ -24,17 +26,50 @@ import { rollingTrendBounds } from "@/lib/monthly-trends"
 import { getOwnedMonthlyAnalysis } from "@/lib/monthly-analysis-data"
 import { listOwnedTransferWallets } from "@/lib/transfers"
 import { resolveAccountPeriod } from "@/lib/account-period"
-import { activityFilters, parseTransactionFilters } from "@/lib/transaction-filters"
+import {
+    activityFilters,
+    parseTransactionFilters,
+} from "@/lib/transaction-filters"
 import type { WorkspaceRequest } from "@/lib/workspace-cache-policy"
 
 type Account = Awaited<ReturnType<typeof workspaceAccount>>
 
+// Audit rows survive deletion. Edits can store the account inside "after",
+// and transfers can affect both endpoints. Only manual creates and imports
+// have a request fingerprint. Scheduled generation runs even on page visits.
+async function lastTransactionChange(accountId: string) {
+    const { actorId } = await financialAccess(accountId)
+    const [result] = await prisma.$queryRaw<{ updated: Date | null }[]>`
+        SELECT MAX("createdAt") AS updated
+        FROM transaction_change
+        WHERE "actorId" = ${actorId}
+          AND (
+              snapshot->>'financialAccountId' = ${accountId}
+              OR snapshot->'financialAccountIds' ? ${accountId}
+              OR snapshot->'after'->>'financialAccountId' = ${accountId}
+          )
+          AND (
+              (action = 'CREATED' AND snapshot ? 'requestFingerprint')
+              OR action IN ('DELETED', 'STATUS_CHANGED', 'REPEAT_UPDATED')
+              OR (action = 'UPDATED' AND (
+                  ((snapshot->'before') - 'version') IS DISTINCT FROM ((snapshot->'after') - 'version')
+                  OR snapshot->'ruleBefore' IS DISTINCT FROM snapshot->'ruleAfter'
+                  OR snapshot->'repeatCreated' <> 'null'::jsonb
+              ))
+          )
+          AND COALESCE(snapshot->>'type', snapshot->'after'->>'type', '') <> 'OPENING_BALANCE'
+          AND NOT snapshot ? 'walletDeleted'
+    `
+    return result.updated?.toISOString() ?? null
+}
+
 async function reference(accountId: string, account: Account) {
-    const [wallets, categories] = await Promise.all([
+    const [wallets, categories, lastTransactionUpdate] = await Promise.all([
         workspaceWallets(accountId),
         listOwnedAccountCategories(accountId),
+        lastTransactionChange(accountId),
     ])
-    return { account, wallets, categories }
+    return { account, wallets, categories, lastTransactionUpdate }
 }
 async function transactions(
     accountId: string,

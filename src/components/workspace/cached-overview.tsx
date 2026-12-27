@@ -9,6 +9,7 @@ import Link from "next/link"
 import { resolveAccountPeriod, periodQuery } from "@/lib/account-period"
 import type { TransactionQuery } from "@/lib/transaction-filters"
 import { BalanceSummary } from "@/components/workspace/balance-summary"
+import { TransactionUpdateTime } from "./transaction-update-time"
 import { RecurringSync } from "@/components/financial-accounts/recurring-sync"
 import { Button } from "@/components/ui/button"
 import { Plus } from "lucide-react"
@@ -48,6 +49,9 @@ export function CachedOverviewBalances({
     return (
         <>
             <RecurringSync accountId={id} />
+            <TransactionUpdateTime
+                timestamp={reference.data.lastTransactionUpdate}
+            />
             <BalanceSummary
                 wallets={wallets}
                 accountId={account.id}

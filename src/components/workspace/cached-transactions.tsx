@@ -10,6 +10,7 @@ import { PeriodControls } from "@/components/workspace/period-controls"
 import { TransactionControls } from "@/components/workspace/transaction-controls"
 import { BulkTransactionFeed } from "@/components/workspace/bulk-transaction-feed"
 import { TransactionSummary } from "@/components/workspace/transaction-summary"
+import { TransactionUpdateTime } from "./transaction-update-time"
 import { Button } from "@/components/ui/button"
 import {
     Empty,
@@ -88,6 +89,9 @@ export function CachedTransactions({
                 activity={activity}
                 accountId={id}
                 periodQuery={periodQuery(period)}
+            />
+            <TransactionUpdateTime
+                timestamp={reference.data.lastTransactionUpdate}
             />
             <div
                 ref={filterBar}
