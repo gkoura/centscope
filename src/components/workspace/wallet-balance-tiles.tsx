@@ -7,13 +7,8 @@ import { Wallet, ArrowUpRight, Check } from "lucide-react"
 import { formatWalletMoney } from "@/lib/wallet-input"
 import { toggleWalletFilter, walletFilterIds } from "@/lib/transaction-filters"
 import { Button } from "@/components/ui/button"
+import { WalletCheckControls, type CheckWallet } from "./wallet-check-controls"
 
-type WalletBalance = {
-    id: string
-    name: string
-    currency: string
-    balance: string
-}
 export function WalletBalanceTiles({
     wallets,
     accountId,
@@ -21,7 +16,7 @@ export function WalletBalanceTiles({
     filterable = false,
     selectedWallets = "",
 }: {
-    wallets: WalletBalance[]
+    wallets: CheckWallet[]
     accountId: string
     periodQuery: Record<string, string>
     filterable?: boolean
@@ -109,11 +104,11 @@ export function WalletBalanceTiles({
                         </>
                     )
                     return (
-                        <li key={wallet.id} className="min-w-0 shrink-0">
+                        <li key={wallet.id} className="w-48 min-w-0 shrink-0">
                             {filterable ? (
                                 <button
                                     type="button"
-                                    className="wallet-balance-tile text-left"
+                                    className="wallet-balance-tile w-full text-left"
                                     aria-pressed={active}
                                     aria-label={`Filter ${wallet.name}`}
                                     onClick={() =>
@@ -135,6 +130,11 @@ export function WalletBalanceTiles({
                                     {content}
                                 </Link>
                             )}
+                            <WalletCheckControls
+                                accountId={accountId}
+                                wallet={wallet}
+                                periodQuery={periodQuery}
+                            />
                         </li>
                     )
                 })}

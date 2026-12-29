@@ -13,23 +13,25 @@ datasource db {
 }
 
 model User {
-  id                       String              @id
+  id                       String               @id
   name                     String
   email                    String
-  emailVerified            Boolean             @default(false)
+  emailVerified            Boolean              @default(false)
   image                    String?
-  createdAt                DateTime            @default(now())
-  updatedAt                DateTime            @updatedAt
+  createdAt                DateTime             @default(now())
+  updatedAt                DateTime             @updatedAt
   sessions                 Session[]
   accounts                 Account[]
-  ownedFinancialAccounts   FinancialAccount[]  @relation("FinancialAccountOwner")
-  createdFinancialAccounts FinancialAccount[]  @relation("FinancialAccountCreator")
+  ownedFinancialAccounts   FinancialAccount[]   @relation("FinancialAccountOwner")
+  createdFinancialAccounts FinancialAccount[]   @relation("FinancialAccountCreator")
   sentAccountInvitations   AccountInvitation[]
   financialMemberships     AccountMembership[]
   wallets                  Wallet[]
   transactions             Transaction[]
   recurrenceRules          RecurrenceRule[]
   transactionChanges       TransactionChange[]
+  walletChecks             WalletBalanceCheck[]
+  bankConnections          BankConnection[]
 
   @@unique([email])
   @@map("user")
@@ -212,12 +214,61 @@ model AccountWallet {
   recurrenceAllocations RecurrenceAllocation[]
   recurringSources      RecurrenceRule[]       @relation("RecurringSource")
   recurringDestinations RecurrenceRule[]       @relation("RecurringDestination")
+  balanceChecks         WalletBalanceCheck[]
+  bankLinks             BankWalletLink[]
 
   @@unique([id, financialAccountId])
   @@unique([financialAccountId, walletId])
   @@index([walletId])
   @@index([financialAccountId, sortOrder])
   @@map("account_wallet")
+}
+
+// Only the latest successful match is kept. Both balances equal this amount.
+model WalletBalanceCheck {
+  userId          String
+  accountWalletId String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountWallet   AccountWallet @relation(fields: [accountWalletId], references: [id], onDelete: Cascade)
+  amount          Decimal       @db.Decimal(18, 2)
+  currency        String        @db.VarChar(3)
+  checkedAt       DateTime      @db.Timestamptz(3)
+
+  @@id([userId, accountWalletId])
+  @@index([accountWalletId])
+  @@map("wallet_balance_check")
+}
+
+// One private consent per user and local provider environment.
+model BankConnection {
+  institution   String
+  userId        String
+  mode          String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  revision      String           @db.Uuid
+  encryptedData String?
+  expiresAt     DateTime?        @db.Timestamptz(3)
+  pendingHash   String?
+  pendingUntil  DateTime?        @db.Timestamptz(3)
+  links         BankWalletLink[]
+
+  @@id([userId, mode, institution])
+  @@unique([userId, mode, revision])
+  @@map("bank_connection")
+}
+
+model BankWalletLink {
+  institution     String
+  userId          String
+  mode            String
+  accountWalletId String
+  accountKey      String
+  connection      BankConnection @relation(fields: [userId, mode, institution], references: [userId, mode, institution], onDelete: Cascade)
+  accountWallet   AccountWallet  @relation(fields: [accountWalletId], references: [id], onDelete: Cascade)
+
+  @@id([userId, mode, accountWalletId])
+  @@index([accountWalletId])
+  @@map("bank_wallet_link")
 }
 
 model Category {

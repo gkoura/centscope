@@ -1,11 +1,55 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
+    compareWalletBalance,
+    formatWalletDifference,
     parseOpeningBalance,
     validateWalletInput,
     validateWalletDetails,
     formatWalletMoney,
 } from "../../src/lib/wallet-input.ts"
+
+test("a wallet check requires an explicit amount even for an empty wallet", () => {
+    for (const raw of ["", "  ", "0.001", "0,0.0", "abc"]) {
+        assert.equal(compareWalletBalance("0.00", raw), null)
+    }
+    assert.deepEqual(compareWalletBalance("0.00", "-0,00"), {
+        amount: "0.00",
+        difference: "0.00",
+        direction: "matched",
+    })
+})
+
+test("the difference describes the app balance to the cent in both directions", () => {
+    assert.deepEqual(compareWalletBalance("500.00", "480"), {
+        amount: "480.00",
+        difference: "20.00",
+        direction: "higher",
+    })
+    assert.deepEqual(
+        compareWalletBalance("-9007199254740993.02", "-9007199254740993,01"),
+        {
+            amount: "-9007199254740993.01",
+            difference: "0.01",
+            direction: "lower",
+        }
+    )
+})
+
+test("overview shows actual minus posted with an explicit sign except for a match", () => {
+    for (const [posted, actual, expected] of [
+        ["100.00", "110", "+10.00 €"],
+        ["100.00", "90.05", "−9.95 €"],
+        ["-1.00", "-1", "0.00 €"],
+        ["-9007199254740993.02", "-9007199254740993,01", "+0.01 €"],
+        ["0.00", "-0.01", "−0.01 €"],
+    ]) {
+        assert.equal(
+            formatWalletDifference(compareWalletBalance(posted, actual), "EUR"),
+            expected
+        )
+    }
+})
 
 function input(overrides = {}) {
     const data = new FormData()

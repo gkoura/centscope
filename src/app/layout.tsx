@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next"
 import { Geist_Mono, Inter } from "next/font/google"
-import { Analytics } from "@vercel/analytics/next"
-import { SpeedInsights } from "@vercel/speed-insights/next"
+import { SiteMetrics } from "@/components/site/site-metrics"
 
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -31,6 +30,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
     applicationName: "CentScope",
+    referrer: "strict-origin",
     appleWebApp: {
         capable: true,
         title: "CentScope",
@@ -84,8 +84,9 @@ export default function RootLayout({
                         </AuthProviders>
                     </PwaProvider>
                 </ThemeProvider>
-                <Analytics />
-                <SpeedInsights />
+                <Suspense fallback={null}>
+                    <SiteMetrics />
+                </Suspense>
             </body>
         </html>
     )

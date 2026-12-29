@@ -63,10 +63,11 @@ export default function AuthLayout({
                         <Brand />
                     </div>
                     <div className="auth-form-surface">{children}</div>
-                    <p className="mt-7 max-w-xs text-center text-xs leading-6 text-muted-foreground">
-                        A calmer space for your financial life.
-                        <br />
-                        Make yourself at home.
+                    <p className="mt-7 max-w-xs text-center text-xs leading-6 text-muted-foreground [&_a]:underline [&_a]:underline-offset-4">
+                        By creating an account, you agree to the{" "}
+                        <Link href="/terms">Terms of Service</Link>. See how we
+                        use your data in the{" "}
+                        <Link href="/privacy">Privacy Policy</Link>.
                     </p>
                 </main>
                 <footer className="p-6 text-center text-xs text-muted-foreground">

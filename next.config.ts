@@ -9,6 +9,12 @@ const nextConfig: NextConfig = {
     },
     cacheComponents: true,
     partialPrefetching: true,
+    // The consent callback query includes a one-use code and state.
+    logging: {
+        incomingRequests: {
+            ignore: [/\/api\/banking\/(?:revolut\/)?callback/],
+        },
+    },
     async headers() {
         return [
             {

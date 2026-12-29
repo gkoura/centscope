@@ -11,6 +11,7 @@ import { TransactionControls } from "@/components/workspace/transaction-controls
 import { BulkTransactionFeed } from "@/components/workspace/bulk-transaction-feed"
 import { TransactionSummary } from "@/components/workspace/transaction-summary"
 import { TransactionUpdateTime } from "./transaction-update-time"
+import { WalletCheckPanel } from "./wallet-check-panel"
 import { Button } from "@/components/ui/button"
 import {
     Empty,
@@ -92,6 +93,14 @@ export function CachedTransactions({
             />
             <TransactionUpdateTime
                 timestamp={reference.data.lastTransactionUpdate}
+            />
+            <WalletCheckPanel
+                key={reference.data.bankingEnabled ? "bank" : "manual"}
+                accountId={id}
+                bankingEnabled={reference.data.bankingEnabled}
+                wallets={wallets}
+                refreshing={reference.isFetching || reference.isPlaceholderData}
+                refresh={reference.refetch}
             />
             <div
                 ref={filterBar}

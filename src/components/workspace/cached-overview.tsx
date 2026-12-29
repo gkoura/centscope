@@ -54,7 +54,14 @@ export function CachedOverviewBalances({
             />
             <BalanceSummary
                 wallets={wallets}
+                bankingEnabled={reference.data.bankingEnabled}
                 accountId={account.id}
+                refresh={() =>
+                    reference.refetch({
+                        cancelRefetch: false,
+                        throwOnError: true,
+                    })
+                }
                 periodQuery={periodQuery(period)}
             />
             <Button

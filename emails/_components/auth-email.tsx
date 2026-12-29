@@ -71,7 +71,14 @@ export function AuthEmailLayout({
                             </Link>
                         </Section>
                         <Text style={styles.footer}>
-                            CentScope · Make sense of every cent.
+                            CentScope ·{" "}
+                            <Link href="https://my-centscope.com/privacy">
+                                Privacy Policy
+                            </Link>{" "}
+                            ·{" "}
+                            <Link href="https://my-centscope.com/terms">
+                                Terms of Service
+                            </Link>
                         </Text>
                     </Section>
                 </Container>

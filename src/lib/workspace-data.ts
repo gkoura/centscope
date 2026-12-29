@@ -1,4 +1,7 @@
 import "server-only"
+import { headers } from "next/headers"
+import { requireVerifiedSession } from "@/lib/auth/session"
+import { bankMode, canUseBank } from "@/lib/enable-banking/consent"
 import { financialAccess } from "@/lib/financial-access"
 import { prisma } from "@/lib/prisma"
 import {
@@ -64,12 +67,28 @@ async function lastTransactionChange(accountId: string) {
 }
 
 async function reference(accountId: string, account: Account) {
-    const [wallets, categories, lastTransactionUpdate] = await Promise.all([
+    const [
+        wallets,
+        categories,
+        lastTransactionUpdate,
+        session,
+        requestHeaders,
+    ] = await Promise.all([
         workspaceWallets(accountId),
         listOwnedAccountCategories(accountId),
         lastTransactionChange(accountId),
+        requireVerifiedSession(),
+        headers(),
     ])
-    return { account, wallets, categories, lastTransactionUpdate }
+    // UI hint only. Bank routes and actions independently check the session.
+    const bankingEnabled = canUseBank(bankMode(requestHeaders), session.user)
+    return {
+        account,
+        wallets,
+        categories,
+        lastTransactionUpdate,
+        bankingEnabled,
+    }
 }
 async function transactions(
     accountId: string,

@@ -167,8 +167,35 @@ export async function createOwnedWallet(input: WalletInput) {
     )
 }
 
+export async function postedWalletBalances(
+    db: Prisma.TransactionClient,
+    financialAccountId: string,
+    ownerId: string,
+    walletIds: string[]
+) {
+    const balances = await db.ledgerEntry.groupBy({
+        by: ["accountWalletId"],
+        where: {
+            accountWalletId: { in: walletIds },
+            financialAccountId,
+            accountWallet: {
+                financialAccount: { ownerId, archivedAt: null },
+                archivedAt: null,
+            },
+            transaction: { status: "POSTED" },
+        },
+        _sum: { amount: true },
+    })
+    return new Map(
+        balances.map((row) => [
+            row.accountWalletId,
+            row._sum.amount?.toFixed(2) ?? "0.00",
+        ])
+    )
+}
+
 export async function listOwnedAccountWallets(financialAccountId: string) {
-    const { ownerId } = await financialAccess(financialAccountId)
+    const { ownerId, actorId } = await financialAccess(financialAccountId)
     return prisma.$transaction(
         async (db) => {
             const allocations = await db.accountWallet.findMany({
@@ -180,6 +207,14 @@ export async function listOwnedAccountWallets(financialAccountId: string) {
                 },
                 select: {
                     id: true,
+                    balanceChecks: {
+                        where: { userId: actorId },
+                        select: {
+                            amount: true,
+                            checkedAt: true,
+                            currency: true,
+                        },
+                    },
                     wallet: {
                         select: {
                             name: true,
@@ -210,33 +245,25 @@ export async function listOwnedAccountWallets(financialAccountId: string) {
                 ],
             })
             if (!allocations.length) return []
-            const balances = await db.ledgerEntry.groupBy({
-                by: ["accountWalletId"],
-                where: {
-                    accountWalletId: { in: allocations.map(({ id }) => id) },
-                    financialAccountId,
-                    accountWallet: {
-                        financialAccount: {
-                            ownerId,
-                            archivedAt: null,
-                        },
-                        archivedAt: null,
-                    },
-                    transaction: { status: "POSTED" },
-                },
-                _sum: { amount: true },
-            })
-            const byId = new Map(
-                balances.map((row) => [
-                    row.accountWalletId,
-                    row._sum.amount?.toFixed(2) ?? "0.00",
-                ])
+            const byId = await postedWalletBalances(
+                db,
+                financialAccountId,
+                ownerId,
+                allocations.map(({ id }) => id)
             )
             return allocations.map((allocation) => ({
                 id: allocation.id,
                 ...allocation.wallet,
                 updatedAt: allocation.wallet.updatedAt.toISOString(),
                 balance: byId.get(allocation.id) ?? "0.00",
+                lastCheck: allocation.balanceChecks[0]
+                    ? {
+                          amount: allocation.balanceChecks[0].amount.toFixed(2),
+                          currency: allocation.balanceChecks[0].currency,
+                          checkedAt:
+                              allocation.balanceChecks[0].checkedAt.toISOString(),
+                      }
+                    : null,
                 opening: allocation.entries[0]
                     ? {
                           id: allocation.entries[0].transaction.id,

@@ -1,19 +1,24 @@
 import { WalletBalanceTiles } from "./wallet-balance-tiles"
+import { OverviewWalletBalance } from "./overview-wallet-balance"
 import { balanceTotals } from "@/lib/account-summary"
 import { formatWalletMoney } from "@/lib/wallet-input"
 import type { listOwnedAccountWallets } from "@/lib/wallets"
 
 export function BalanceSummary({
     wallets,
+    bankingEnabled,
     accountId,
     periodQuery,
+    refresh,
     compact = false,
     selectedWalletId,
 }: {
     wallets: Awaited<ReturnType<typeof listOwnedAccountWallets>>
+    bankingEnabled: boolean
     accountId: string
     periodQuery: Record<string, string>
     selectedWalletId?: string
+    refresh: () => Promise<unknown>
     compact?: boolean
 }) {
     const totals = balanceTotals(wallets)
@@ -53,12 +58,17 @@ export function BalanceSummary({
                                 <dt className="min-w-0 text-xs [overflow-wrap:anywhere] opacity-80">
                                     {wallet.name}
                                 </dt>
-                                <dd className="mt-1 text-base font-medium [overflow-wrap:anywhere] tabular-nums">
-                                    {formatWalletMoney(
-                                        wallet.balance,
-                                        wallet.currency
-                                    )}
-                                </dd>
+                                <OverviewWalletBalance
+                                    key={
+                                        wallet.type +
+                                        wallet.currency +
+                                        bankingEnabled
+                                    }
+                                    bankingEnabled={bankingEnabled}
+                                    accountId={accountId}
+                                    wallet={wallet}
+                                    refresh={refresh}
+                                />
                             </div>
                         ))}
                     </dl>
@@ -66,12 +76,7 @@ export function BalanceSummary({
             </div>
             {compact && wallets.length > 0 && (
                 <WalletBalanceTiles
-                    wallets={wallets.map(({ id, name, currency, balance }) => ({
-                        id,
-                        name,
-                        currency,
-                        balance,
-                    }))}
+                    wallets={wallets}
                     accountId={accountId}
                     periodQuery={periodQuery}
                     filterable={compact}

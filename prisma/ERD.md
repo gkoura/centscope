@@ -4,7 +4,7 @@
 
 Source: [schema.prisma](schema.prisma). This represents the current schema draft, not necessarily the deployed database.
 
-The model is split into four views for readability. Every model and foreign-key relationship is included. Full entities appear in their home section; entities from another section appear as primary-key-only references. Scalar fields are shown; reverse Prisma relation fields are represented by edges.
+The model is split into five views for readability. Every model and foreign-key relationship is included. Full entities appear in their home section; entities from another section appear as primary-key-only references. Scalar fields are shown; reverse Prisma relation fields are represented by edges.
 
 Read in a Mermaid-enabled Markdown preview (for example GitHub). `||` means exactly one, `|o`/`o|` zero or one, and `o{` zero or many. Nullable fields are marked. PK = primary key, FK = foreign key, UK = single-field unique key. Composite primary keys have several PK fields. Composite unique constraints and business invariants are detailed below and in [SCHEMA_NOTES.md](SCHEMA_NOTES.md).
 
@@ -87,7 +87,7 @@ erDiagram
 
 ## Financial accounts and wallet allocations
 
-One wallet can fund several financial accounts through AccountWallet. Wallet currency applies to each allocation. Category parent links stay within the same financial account.
+One wallet can fund several financial accounts through AccountWallet. Each user has a private last successful check per allocation. Category parent links stay within the same financial account.
 
 ```mermaid
 erDiagram
@@ -123,6 +123,13 @@ erDiagram
         DateTime archivedAt "nullable"
         DateTime createdAt
     }
+    WalletBalanceCheck {
+        String userId PK, FK
+        String accountWalletId PK, FK
+        Decimal amount
+        String currency
+        DateTime checkedAt
+    }
     Category {
         Int defaultSpreadMonths "nullable"
         Boolean defaultSpreadFromJanuary
@@ -145,8 +152,45 @@ erDiagram
     User ||..o{ Wallet : "owner"
     FinancialAccount ||..o{ AccountWallet : "financialAccount"
     Wallet ||..o{ AccountWallet : "wallet"
+    User ||..o{ WalletBalanceCheck : "user"
+    AccountWallet ||..o{ WalletBalanceCheck : "accountWallet"
     FinancialAccount ||..o{ Category : "financialAccount"
     Category |o..o{ Category : "parent"
+```
+
+## Private bank connections
+
+Each user has a separate connection for each bank environment. A private wallet link belongs to that connection and one wallet allocation.
+
+```mermaid
+erDiagram
+    direction LR
+    BankConnection {
+        String institution PK
+        String userId PK, FK
+        String mode PK
+        String revision
+        String encryptedData "nullable"
+        DateTime expiresAt "nullable"
+        String pendingHash "nullable"
+        DateTime pendingUntil "nullable"
+    }
+    BankWalletLink {
+        String institution FK
+        String userId PK, FK
+        String mode PK, FK
+        String accountWalletId PK, FK
+        String accountKey
+    }
+    User {
+        String id PK
+    }
+    AccountWallet {
+        String id PK
+    }
+    User ||..o{ BankConnection : "user"
+    BankConnection ||..o{ BankWalletLink : "connection"
+    AccountWallet ||..o{ BankWalletLink : "accountWallet"
 ```
 
 ## Transactions and recurrence
@@ -314,6 +358,7 @@ erDiagram
 | AccountInvitation | financialAccountId, email |
 | AccountWallet | id, financialAccountId |
 | AccountWallet | financialAccountId, walletId |
+| BankConnection | userId, mode, revision |
 | Category | id, financialAccountId |
 | Transaction | createdById, idempotencyKey |
 | LedgerEntry | transactionId, accountWalletId |

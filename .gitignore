@@ -42,3 +42,5 @@ next-env.d.ts
 /generated/prisma
 
 PROJECT_CONTEXT.md
+
+/certificates/

@@ -1,4 +1,5 @@
 import { normalizeDecimalInput } from "./decimal-input.ts"
+import { centsMoney, moneyCents } from "./expense-spread.ts"
 import { appendCurrencySymbol, currencyOptions } from "./currency.ts"
 
 export const walletCurrencies = currencyOptions
@@ -38,6 +39,32 @@ export function parseOpeningBalance(value: string): string | null {
     const cents = fraction.padEnd(2, "0")
     const sign = negative && (whole !== "0" || cents !== "00") ? "-" : ""
     return `${sign}${whole}.${cents}`
+}
+
+export function compareWalletBalance(balance: string, entered: string) {
+    // A blank opening balance defaults to zero. A check needs an explicit count.
+    const amount = entered.trim() ? parseOpeningBalance(entered) : null
+    if (amount === null) return null
+    const gap = moneyCents(balance) - moneyCents(amount)
+    return {
+        amount,
+        difference: centsMoney(gap < 0 ? -gap : gap),
+        direction: gap === BigInt(0) ? "matched" : gap > 0 ? "higher" : "lower",
+    }
+}
+
+// The overview shows the adjustment to CentScope, i.e. actual minus posted.
+export function formatWalletDifference(
+    comparison: NonNullable<ReturnType<typeof compareWalletBalance>>,
+    currency: string
+) {
+    const sign =
+        comparison.direction === "lower"
+            ? "+"
+            : comparison.direction === "higher"
+              ? "−"
+              : ""
+    return sign + formatWalletMoney(comparison.difference, currency)
 }
 
 export function validateWalletInput(formData: FormData):

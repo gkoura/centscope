@@ -8,8 +8,8 @@ import {
     type TransactionQuery,
 } from "./transaction-filters.ts"
 import { resolveAccountPeriod, periodQuery } from "./account-period.ts"
-// v18 includes subcategory spread defaults and transaction repeat details.
-export const WORKSPACE_CACHE_VERSION = 20
+// v22 includes the signed-in user's banking UI permission in reference data.
+export const WORKSPACE_CACHE_VERSION = 22
 export const WORKSPACE_CACHE_MAX_AGE = 24 * 60 * 60 * 1000
 export const WORKSPACE_CACHE_MAX_BYTES = 20 * 1024 * 1024
 export const WORKSPACE_CACHE_MAX_QUERIES = 60
