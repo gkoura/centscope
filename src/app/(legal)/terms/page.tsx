@@ -108,9 +108,11 @@ export default function TermsPage() {
                                 account details and balances through Enable
                                 Banking. The operator must authorize access
                                 separately and can disconnect in Settings.
-                                Linked bank wallets read the available balance
-                                when a check starts. Access continues across
-                                sign-ins until it expires or is revoked. The{" "}
+                                Linked wallets automatically compare the bank’s
+                                available balance with posted transactions. The
+                                bank reading can be up to 15 minutes old. Access
+                                continues across sign-ins until it expires or is
+                                revoked. The{" "}
                                 <Link href="/privacy#banking">
                                     Privacy Policy
                                 </Link>{" "}

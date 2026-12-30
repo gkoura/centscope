@@ -3,7 +3,6 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { AccountNavigationContent } from "./_components/account-navigation"
 import { AccountThemeContent } from "./_components/account-theme"
 import { SectionLoading } from "@/components/site/section-loading"
-import { WalletCheckProvider } from "@/components/workspace/wallet-check-provider"
 export default function AccountLayout({
     children,
     params,
@@ -31,7 +30,7 @@ export default function AccountLayout({
                 >
                     <AccountNavigationContent params={params} />
                 </Suspense>
-                <WalletCheckProvider>{children}</WalletCheckProvider>
+                {children}
             </div>
         </div>
     )

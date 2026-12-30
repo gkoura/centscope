@@ -50,6 +50,8 @@ export const prisma = {
             if (
                 !row ||
                 row.revision !== where.revision ||
+                ("encryptedData" in where &&
+                    row.encryptedData !== where.encryptedData) ||
                 ("pendingHash" in where &&
                     where.pendingHash !== row.pendingHash) ||
                 (where.pendingUntil &&

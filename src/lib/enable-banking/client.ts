@@ -1,17 +1,21 @@
-import type { BankSource, WalletBankSummary, bankBalances } from "./balances"
+import type { BankSource, WalletBankSummary, BankReading } from "./balances"
 
 // null means the user can connect. undefined means banking isn't offered here.
 export async function loadWalletConnection(
     userId: string,
     walletId: string,
     signal: AbortSignal
-): Promise<WalletBankSummary | null | undefined> {
+): Promise<
+    | (WalletBankSummary & { reading: BankReading | null; serverTime: number })
+    | null
+    | undefined
+> {
     const response = await fetch(
         "/api/banking?wallet=" + encodeURIComponent(walletId),
         {
             cache: "no-store",
             headers: { "X-CentScope-User": userId },
-            signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
         }
     )
     if ([403, 404].includes(response.status)) return undefined
@@ -23,7 +27,7 @@ export async function loadBankBalances(
     userId: string,
     source: BankSource,
     signal?: AbortSignal
-): Promise<ReturnType<typeof bankBalances> | null> {
+): Promise<BankReading | null> {
     const query = new URLSearchParams({
         account: String(source.account),
         revision: source.revision,

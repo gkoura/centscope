@@ -2,7 +2,7 @@ import { parseOpeningBalance } from "../wallet-input.ts"
 
 export type BankSource = { account: number; revision: string }
 export type BankSummary = {
-    mode: "sandbox" | "live"
+    mode: "sandbox" | "live" | "preview"
     institution: string
     revision: string
     expires: number
@@ -75,4 +75,30 @@ export function bankBalances(rows: unknown[]) {
         booked: select(rows, interim ? "ITBD" : "CLBD"),
         available: select(rows, "ITAV"),
     }
+}
+
+export const BALANCE_FRESH_MS = 15 * 60_000
+export type BankReading = ReturnType<typeof bankBalances> & {
+    readAt: number
+    validUntil: number
+}
+
+export function bankReading(
+    amounts: ReturnType<typeof bankBalances>,
+    expires: number
+): BankReading {
+    const readAt = Date.now()
+    return {
+        ...amounts,
+        readAt,
+        validUntil: Math.min(readAt + BALANCE_FRESH_MS, expires),
+    }
+}
+
+export function freshReading(reading: BankReading | undefined, now: number) {
+    return (
+        !!reading?.available &&
+        reading.readAt <= now &&
+        now < reading.validUntil
+    )
 }

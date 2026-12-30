@@ -7,8 +7,11 @@ import {
 } from "@/lib/enable-banking/consent"
 import { getCurrentSession } from "@/lib/auth/session"
 
-export function bankingRedirect(mode: BankMode, destination: string) {
-    const endpoint = bankEndpoint(mode)
+export function bankingRedirect(
+    mode: BankMode | "preview",
+    destination: string
+) {
+    const endpoint = bankEndpoint(mode === "preview" ? "sandbox" : mode)
     if (!endpoint) return new Response(null, { status: 404 })
     const response = NextResponse.redirect(
         new URL(destination, endpoint.origin),
@@ -19,7 +22,7 @@ export function bankingRedirect(mode: BankMode, destination: string) {
     return response
 }
 
-export function backToSettings(mode: BankMode, result: string) {
+export function backToSettings(mode: BankMode | "preview", result: string) {
     return bankingRedirect(
         mode,
         `/settings/security?bank=${result}#${mode === "sandbox" ? "mock-bank" : "connected-banks"}`
@@ -29,7 +32,11 @@ export function backToSettings(mode: BankMode, result: string) {
 export async function handleCallback(request: Request) {
     const mode = bankMode(request.headers)
     const url = new URL(request.url)
-    if (!mode || url.pathname !== bankEndpoint(mode)?.path)
+    if (
+        !mode ||
+        mode === "preview" ||
+        url.pathname !== bankEndpoint(mode)?.path
+    )
         return new Response(null, { status: 404 })
     const login = await getCurrentSession()
     if (!login?.user.emailVerified)

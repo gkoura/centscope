@@ -44,7 +44,7 @@ export function LegalDocument({
                 <header className="max-w-3xl">
                     <p className="text-sm text-muted-foreground">
                         {draft ? "Draft" : "Last updated"} ·{" "}
-                        <time dateTime="2026-12-29">29 December 2026</time>
+                        <time dateTime="2026-12-30">30 December 2026</time>
                     </p>
                     <h1 className="mt-3 text-4xl font-medium tracking-tight sm:text-5xl">
                         {title}

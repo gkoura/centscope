@@ -76,6 +76,7 @@ export function BalanceSummary({
             </div>
             {compact && wallets.length > 0 && (
                 <WalletBalanceTiles
+                    bankingEnabled={bankingEnabled}
                     wallets={wallets}
                     accountId={accountId}
                     periodQuery={periodQuery}

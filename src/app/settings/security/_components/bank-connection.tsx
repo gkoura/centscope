@@ -1,7 +1,7 @@
 import { headers } from "next/headers"
 import { AddBank, ConnectBank } from "./add-bank"
 import { BankBalances } from "./bank-balances"
-import { Landmark } from "lucide-react"
+import { ChevronDown, Landmark } from "lucide-react"
 import { requireVerifiedSession } from "@/lib/auth/session"
 import {
     connectionSummaries,
@@ -10,13 +10,7 @@ import {
 } from "@/lib/enable-banking/consent"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import {
-    Card,
-    CardTitle,
-    CardHeader,
-    CardDescription,
-    CardContent,
-} from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 
 const notices = new Map([
     [
@@ -57,7 +51,7 @@ export async function BankConnection({
     if (!mode) return null
     const { user } = await requireVerifiedSession()
     if (!canUseBank(mode, user)) return null
-    const live = mode === "live"
+    const multiBank = mode !== "sandbox"
     const connections = await connectionSummaries({
         userId: user.id,
         mode,
@@ -71,125 +65,158 @@ export async function BankConnection({
         )
     const { bank } = await searchParams
     const notice = typeof bank === "string" ? notices.get(bank) : null
+    const guidance =
+        mode === "preview" ? (
+            <p>
+                These sample banks use fictional accounts. No bank sign-in is
+                needed.
+            </p>
+        ) : (
+            <>
+                <p>
+                    Enable Banking can only read account details and balances.
+                    CentScope won’t request transactions or initiate payments.
+                    {multiBank &&
+                        " Link your personal account in Greece in the Enable Banking control panel first."}
+                </p>
+                <p>
+                    Your bank may shorten access. Connections are private to you
+                    and stay encrypted across sign-ins.
+                </p>
+            </>
+        )
     return (
         <section
-            id={live ? "connected-banks" : "mock-bank"}
+            id={multiBank ? "connected-banks" : "mock-bank"}
             aria-labelledby="bank-heading"
-            className="scroll-mt-8 space-y-4"
+            className="scroll-mt-8 space-y-3"
         >
-            <h2
-                className="flex items-center gap-2 text-lg font-semibold"
-                id="bank-heading"
-            >
-                <Landmark className="size-4" aria-hidden />
-                {live ? "Connected banks" : "Mock bank"}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2
+                    className="flex items-center gap-2 text-lg font-semibold"
+                    id="bank-heading"
+                >
+                    <Landmark className="size-4" aria-hidden />
+                    {multiBank ? "Connected banks" : "Mock bank"}
+                </h2>
+                {multiBank && (
+                    <AddBank
+                        userId={user.id}
+                        connected={connections.map((c) => c.institution)}
+                    >
+                        {connections.length > 0 && guidance}
+                    </AddBank>
+                )}
+            </div>
+            {mode === "preview" && (
+                <p className="text-xs text-muted-foreground">
+                    Local preview · Sample banks and links reset on restart.
+                </p>
+            )}
             {notice && (
                 <p role="status" className="text-sm">
                     {notice}
                 </p>
             )}
-            <Card>
-                <CardHeader>
-                    <CardTitle>
-                        {live ? "Personal accounts in Greece" : "Sandbox"}
-                    </CardTitle>
-                    <CardDescription>
-                        Enable Banking provides read-only access to account
-                        details and balances. CentScope won’t request
-                        transactions or initiate payments.
-                        {live &&
-                            " Link the account in the Enable Banking control panel first."}
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                    {live ? (
-                        <AddBank
-                            userId={user.id}
-                            connected={connections.map((c) => c.institution)}
-                        />
-                    ) : (
-                        !connections.length && <ConnectBank userId={user.id} />
-                    )}
-                    <p className="text-xs text-muted-foreground">
-                        Your bank may set a shorter duration. Connections are
-                        private to you and stay encrypted across sign-ins.
-                    </p>
-                </CardContent>
-            </Card>
-            {connections.map((connection) => {
-                const name = live ? connection.institution : "mock bank"
-                const expiry = new Date(connection.expires).toLocaleString(
-                    "en-GB",
-                    {
-                        timeZone: "Europe/Athens",
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                    }
-                )
-                return (
-                    <Card key={connection.revision}>
-                        <CardHeader>
-                            <CardTitle className="flex flex-wrap items-center gap-2">
-                                <h3>{name}</h3>
-                                <Badge variant="secondary">
-                                    {connection.expired
-                                        ? "Reconnect needed"
-                                        : "Connected"}
-                                </Badge>
-                            </CardTitle>
-                            <CardDescription>
-                                {connection.expired
-                                    ? "Access ended. Reconnect to resume checks."
-                                    : `Read-only access until ${expiry} (Athens time).`}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            {connection.labels.map((label, account) => (
-                                <BankBalances
-                                    key={account}
-                                    label={label}
-                                    userId={user.id}
-                                    account={account}
-                                    revision={connection.revision}
-                                    expires={connection.expires}
-                                />
-                            ))}
-                            <ConnectBank
-                                userId={user.id}
-                                institution={connection.institution}
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Reconnecting keeps links only when the same
-                                account and currency can be verified.
-                            </p>
-                            <form
-                                method="post"
-                                action="/api/banking?action=disconnect"
-                                className="space-y-2 border-t pt-3"
+            {connections.length === 0 ? (
+                <div className="space-y-2 text-sm text-muted-foreground">
+                    {guidance}
+                    {!multiBank && <ConnectBank userId={user.id} />}
+                </div>
+            ) : (
+                <Card className="gap-0 divide-y py-0">
+                    {connections.map((connection) => {
+                        const name = multiBank
+                            ? connection.institution
+                            : "mock bank"
+                        const expiry = new Date(
+                            connection.expires
+                        ).toLocaleString("en-GB", {
+                            timeZone: "Europe/Athens",
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                        })
+                        return (
+                            <details
+                                key={connection.revision}
+                                className="group/bank"
                             >
-                                <input
-                                    type="hidden"
-                                    name="userId"
-                                    value={user.id}
-                                />
-                                <input
-                                    type="hidden"
-                                    name="revision"
-                                    value={connection.revision}
-                                />
-                                <Button type="submit" variant="outline">
-                                    Disconnect {name}
-                                </Button>
-                                <p className="text-xs text-muted-foreground">
-                                    Only this bank’s links will be removed.
-                                    Saved checks stay in place.
-                                </p>
-                            </form>
-                        </CardContent>
-                    </Card>
-                )
-            })}
+                                <summary className="cursor-pointer list-none hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                                    <h3 className="flex min-h-12 items-center gap-3 px-4 py-3">
+                                        <span className="min-w-0 flex-1 font-medium wrap-anywhere">
+                                            {name}
+                                        </span>
+                                        <Badge
+                                            variant={
+                                                connection.expired
+                                                    ? "warning"
+                                                    : "secondary"
+                                            }
+                                        >
+                                            {connection.expired
+                                                ? "Reconnect needed"
+                                                : "Connected"}
+                                        </Badge>
+                                        <ChevronDown
+                                            className="size-4 shrink-0 text-muted-foreground group-open/bank:rotate-180"
+                                            aria-hidden
+                                        />
+                                    </h3>
+                                </summary>
+                                <div className="space-y-3 px-4 pb-4">
+                                    <p className="text-sm text-muted-foreground">
+                                        {connection.expired
+                                            ? "Access ended. Reconnect to resume checks."
+                                            : `Read-only access until ${expiry} (Athens time).`}
+                                    </p>
+                                    {connection.labels.map((label, account) => (
+                                        <BankBalances
+                                            key={account}
+                                            label={label}
+                                            userId={user.id}
+                                            account={account}
+                                            revision={connection.revision}
+                                            expires={connection.expires}
+                                        />
+                                    ))}
+                                    <ConnectBank
+                                        userId={user.id}
+                                        institution={connection.institution}
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Reconnecting keeps links only when the
+                                        same account and currency can be
+                                        verified.
+                                    </p>
+                                    <form
+                                        method="post"
+                                        action="/api/banking?action=disconnect"
+                                        className="space-y-2 border-t pt-3"
+                                    >
+                                        <input
+                                            type="hidden"
+                                            name="userId"
+                                            value={user.id}
+                                        />
+                                        <input
+                                            type="hidden"
+                                            name="revision"
+                                            value={connection.revision}
+                                        />
+                                        <Button type="submit" variant="outline">
+                                            Disconnect {name}
+                                        </Button>
+                                        <p className="text-xs text-muted-foreground">
+                                            Only this bank’s links will be
+                                            removed. Saved checks stay in place.
+                                        </p>
+                                    </form>
+                                </div>
+                            </details>
+                        )
+                    })}
+                </Card>
+            )}
         </section>
     )
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
@@ -72,7 +72,9 @@ export function ConnectBank({
 export function AddBank({
     userId,
     connected,
+    children,
 }: {
+    children: ReactNode
     userId: string
     connected: string[]
 }) {
@@ -100,11 +102,18 @@ export function AddBank({
     const choices = names?.filter((name) => !connected.includes(name))
     if (choices?.length)
         return (
-            <ConnectBank
-                userId={userId}
-                choices={choices}
-                onCancel={() => setNames(null)}
-            />
+            <div className="w-full min-w-0 space-y-3 text-sm">
+                {children && (
+                    <div className="space-y-2 text-muted-foreground">
+                        {children}
+                    </div>
+                )}
+                <ConnectBank
+                    userId={userId}
+                    choices={choices}
+                    onCancel={() => setNames(null)}
+                />
+            </div>
         )
     return (
         <div className="space-y-2">

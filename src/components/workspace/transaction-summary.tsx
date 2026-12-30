@@ -1,3 +1,6 @@
+"use client"
+
+import { useState } from "react"
 import { TransactionTotal } from "./transaction-total"
 import { ChevronDown } from "lucide-react"
 import { balanceTotals, type summarizeActivity } from "@/lib/account-summary"
@@ -12,13 +15,16 @@ export function TransactionSummary({
     accountId,
     periodQuery,
     selectedWallets,
+    bankingEnabled,
 }: {
     wallets: Awaited<ReturnType<typeof listOwnedAccountWallets>>
     activity: ReturnType<typeof summarizeActivity>
     accountId: string
     periodQuery: Record<string, string>
     selectedWallets?: string
+    bankingEnabled: boolean
 }) {
+    const [expanded, setExpanded] = useState(false)
     const totals = balanceTotals(wallets)
     const pending = activity.status === "PENDING"
 
@@ -27,7 +33,10 @@ export function TransactionSummary({
             aria-label="Balance and period totals"
             className="transaction-summary"
         >
-            <details className="transaction-balance-details">
+            <details
+                className="transaction-balance-details"
+                onToggle={(event) => setExpanded(event.currentTarget.open)}
+            >
                 <summary className="transaction-balance-trigger">
                     <span className="text-xs text-muted-foreground">
                         Balance
@@ -67,6 +76,7 @@ export function TransactionSummary({
                     </p>
                     {wallets.length > 0 && (
                         <WalletBalanceTiles
+                            bankingEnabled={expanded && bankingEnabled}
                             wallets={wallets}
                             accountId={accountId}
                             periodQuery={periodQuery}

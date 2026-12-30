@@ -3,6 +3,7 @@
 import { currencySymbol } from "@/lib/currency"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
+import { WalletBankDialog } from "@/components/workspace/wallet-bank-options"
 import { WalletDeleteDialog } from "./wallet-delete-dialog"
 import { WalletEditDialog } from "./wallet-edit-dialog"
 import type { listOwnedAccountWallets } from "@/lib/wallets"
@@ -22,9 +23,11 @@ import {
 export function WalletCards({
     financialAccountId,
     wallets,
+    bankingEnabled,
     today,
 }: {
     financialAccountId: string
+    bankingEnabled: boolean
     today: string
     wallets: Awaited<ReturnType<typeof listOwnedAccountWallets>>
 }) {
@@ -85,6 +88,13 @@ export function WalletCards({
                             </p>
                         )}
                         <div className="flex flex-wrap justify-end gap-2">
+                            {bankingEnabled && wallet.type === "BANK" && (
+                                <WalletBankDialog
+                                    accountId={financialAccountId}
+                                    wallet={wallet}
+                                    disabled={disabled}
+                                />
+                            )}
                             <Button
                                 size="sm"
                                 variant="outline"

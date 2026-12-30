@@ -10,20 +10,39 @@ import {
     ConsentEnded,
     fetchBankBalances,
 } from "./provider.ts"
+import { bankPreview, readPreviewBalances } from "./preview.ts"
 import { prisma } from "@/lib/prisma"
 import { accountKeys, challenge, openGrant, seal } from "./vault.ts"
-import type { BankSource, BankSummary, WalletBankSummary } from "./balances.ts"
+import {
+    bankReading,
+    freshReading,
+    type BankReading,
+    type BankSource,
+    type BankSummary,
+    type WalletBankSummary,
+} from "./balances.ts"
 
 // The host and server configuration choose the provider. A browser cannot
 // select live credentials through a form field, callback or query string.
-export function bankMode(headers: Pick<Headers, "get">): BankMode | null {
+export function bankMode(
+    headers: Pick<Headers, "get">
+): BankSummary["mode"] | null {
     for (const mode of ["sandbox", "live"] as const) {
         const endpoint = bankEndpoint(mode)
         if (!endpoint) continue
         const { origin, path, prefix } = endpoint
         if (
-            process.env.BETTER_AUTH_URL?.replace(/\/$/, "") === origin &&
-            headers.get("host") === new URL(origin).host &&
+            process.env.BETTER_AUTH_URL?.replace(/\/$/, "") !== origin ||
+            headers.get("host") !== new URL(origin).host
+        )
+            continue
+        if (
+            mode === "sandbox" &&
+            process.env.NODE_ENV === "development" &&
+            process.env.BANK_PREVIEW !== "0"
+        )
+            return "preview"
+        if (
             (mode === "sandbox" ||
                 headers.get("x-forwarded-proto") === "https") &&
             process.env[prefix + "REDIRECT_URL"] === origin + path &&
@@ -36,7 +55,7 @@ export function bankMode(headers: Pick<Headers, "get">): BankMode | null {
 }
 
 export function canUseBank(
-    mode: BankMode | null,
+    mode: BankSummary["mode"] | null,
     user: { id: string; emailVerified: boolean }
 ) {
     // The banking admin is independent of ownership of any shared workspace.
@@ -48,6 +67,7 @@ export function canUseBank(
     )
 }
 
+type DisplayScope = { userId: string; mode: BankSummary["mode"] }
 export type BankScope = { userId: string; mode: BankMode }
 const clearPending = { pendingHash: null, pendingUntil: null }
 
@@ -106,9 +126,11 @@ async function invalidate(scope: BankTarget, revision: string) {
     })
 }
 export async function connectionSummaries(
-    scope: BankScope,
+    scope: DisplayScope,
     walletId?: string
 ): Promise<BankSummary[]> {
+    const { userId, mode } = scope
+    if (mode === "preview") return bankPreview(userId).summaries(walletId)
     const rows = await prisma.bankConnection.findMany({
         where: {
             userId: scope.userId,
@@ -128,7 +150,7 @@ export async function connectionSummaries(
     return Promise.all(
         rows.map(async (row) => {
             const { institution } = row
-            const current = await load({ ...scope, institution }, row)
+            const current = await load({ userId, mode, institution }, row)
             if (!current) throw new Error("Missing bank connection.")
             const { grant, revision, expires, keys } = current
             const link = walletId ? row.links?.[0] : null
@@ -151,7 +173,7 @@ export async function connectionSummaries(
 // Keep account indexes local to their own grant, even when two banks both
 // return account zero or one grant expires during a wallet check.
 export async function walletConnection(
-    scope: BankScope,
+    scope: DisplayScope,
     walletId: string
 ): Promise<WalletBankSummary | null> {
     const connections = await connectionSummaries(scope, walletId)
@@ -176,26 +198,84 @@ export async function walletConnection(
     }
 }
 
-export async function readBankBalances(scope: BankScope, source: BankSource) {
-    if (!Number.isSafeInteger(source?.account) || source.account < 0)
+// Two wallets can point to the same bank account. Share only concurrent reads,
+// and always check the authenticated scope and current revision on the server.
+const pendingReads = new Map<string, Promise<BankReading | null>>()
+
+export async function readBankBalances(
+    { userId, mode }: DisplayScope,
+    source: BankSource,
+    verify = false
+) {
+    if (
+        !Number.isSafeInteger(source?.account) ||
+        source.account < 0 ||
+        typeof source.revision !== "string"
+    )
         return null
+    if (mode === "preview") return readPreviewBalances(userId, source)
+    const { revision, account } = source
+    const key = JSON.stringify([userId, mode, revision, account, verify])
+    const pending = pendingReads.get(key)
+    if (pending) return pending
+    const request = readAccount({ userId, mode }, { revision, account }, verify)
+    pendingReads.set(key, request)
+    try {
+        return await request
+    } finally {
+        pendingReads.delete(key)
+    }
+}
+
+async function readAccount(
+    scope: BankScope,
+    source: BankSource,
+    verify: boolean
+) {
     const current = await byRevision(scope, source.revision)
     if (!current?.grant || current.revision !== source.revision) return null
     const account = current.grant.accounts[source.account]
     if (!account) return null
+    const cached = current.grant.readings?.[source.account]
+    if (!verify && cached && freshReading(cached, Date.now())) return cached
     try {
         const balances = await fetchBankBalances(
             account.id,
             scope.mode,
             current.grant.sessionId
         )
-        // Do not deliver a late response from a disconnected or renewed grant.
-        const latest = await getRow(current.scope)
-        return latest?.encryptedData &&
-            latest.revision === source.revision &&
-            current.expires > Date.now()
-            ? balances
-            : null
+        const reading = bankReading(balances, current.expires)
+        // Merge with sibling accounts without overwriting a simultaneous read,
+        // new consent, disconnect or invalidation. Only ciphertext goes to storage.
+        const { revision } = source
+        for (let attempt = 0; attempt < 4; attempt++) {
+            const row = await getRow(current.scope)
+            if (
+                !row?.encryptedData ||
+                row.revision !== revision ||
+                current.expires <= Date.now()
+            )
+                return null
+            const grant = await openGrant(
+                current.scope,
+                revision,
+                row.encryptedData
+            )
+            const latest = grant.readings?.[source.account]
+            if (latest && latest.readAt > reading.readAt) return latest
+            grant.readings = { ...grant.readings, [source.account]: reading }
+            const encryptedData = await seal(current.scope, revision, grant)
+            const saved = await prisma.bankConnection.updateMany({
+                where: {
+                    ...current.scope,
+                    revision,
+                    encryptedData: row.encryptedData,
+                },
+                data: { encryptedData },
+            })
+            if (saved.count === 1) return reading
+        }
+        return null
     } catch (error) {
         if (error instanceof ConsentEnded)
             await invalidate(current.scope, source.revision)

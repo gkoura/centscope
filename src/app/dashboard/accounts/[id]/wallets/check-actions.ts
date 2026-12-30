@@ -1,5 +1,6 @@
 "use server"
 
+import { bankPreview } from "@/lib/enable-banking/preview"
 import { requireVerifiedSession } from "@/lib/auth/session"
 import { headers } from "next/headers"
 import {
@@ -9,7 +10,7 @@ import {
     canUseBank,
 } from "@/lib/enable-banking/consent"
 import type { BankSource } from "@/lib/enable-banking/balances"
-import { lockFinancialAccess } from "@/lib/financial-access"
+import { accessibleAccount, lockFinancialAccess } from "@/lib/financial-access"
 import type { Prisma } from "@/generated/prisma/client"
 import { prisma } from "@/lib/prisma"
 import { lockAllocations } from "@/lib/transfer-core"
@@ -43,10 +44,12 @@ export async function finishWalletCheck(
     // or fall back to manual entry when a connected check cannot be verified.
     const mode = source !== undefined ? bankMode(await headers()) : null
     if (source !== undefined) {
-        if (!mode || !canUseBank(mode, user)) return "bank-unavailable"
+        if (!mode || mode === "preview" || !canUseBank(mode, user))
+            return "bank-unavailable"
         const latest = await readBankBalances(
             { userId: user.id, mode },
-            source
+            source,
+            true
         ).catch(() => null)
         if (!latest?.available || latest.available.currency !== currency)
             return "bank-unavailable"
@@ -127,6 +130,27 @@ export async function updateBankLink(
         (account !== null && (!Number.isSafeInteger(account) || account < 0))
     )
         return false
+    if (mode === "preview") {
+        const wallet = await prisma.accountWallet.findFirst({
+            where: {
+                id: accountWalletId,
+                financialAccountId: accountId,
+                financialAccount: accessibleAccount(user.id),
+                archivedAt: null,
+                wallet: { type: "BANK", archivedAt: null },
+            },
+            select: { wallet: { select: { currency: true } } },
+        })
+        return (
+            !!wallet &&
+            bankPreview(user.id).link(
+                accountWalletId,
+                revision,
+                account,
+                wallet.wallet.currency
+            )
+        )
+    }
     const scope = { userId: user.id, mode }
     const selected =
         account === null

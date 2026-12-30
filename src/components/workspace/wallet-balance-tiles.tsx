@@ -7,18 +7,21 @@ import { Wallet, ArrowUpRight, Check } from "lucide-react"
 import { formatWalletMoney } from "@/lib/wallet-input"
 import { toggleWalletFilter, walletFilterIds } from "@/lib/transaction-filters"
 import { Button } from "@/components/ui/button"
-import { WalletCheckControls, type CheckWallet } from "./wallet-check-controls"
+import { WalletDifference } from "./wallet-difference"
+import type { CheckWallet } from "./wallet-check-controls"
 
 export function WalletBalanceTiles({
     wallets,
     accountId,
     periodQuery,
+    bankingEnabled,
     filterable = false,
     selectedWallets = "",
 }: {
     wallets: CheckWallet[]
     accountId: string
     periodQuery: Record<string, string>
+    bankingEnabled: boolean
     filterable?: boolean
     selectedWallets?: string
 }) {
@@ -130,11 +133,9 @@ export function WalletBalanceTiles({
                                     {content}
                                 </Link>
                             )}
-                            <WalletCheckControls
-                                accountId={accountId}
-                                wallet={wallet}
-                                periodQuery={periodQuery}
-                            />
+                            {bankingEnabled && wallet.type === "BANK" && (
+                                <WalletDifference wallet={wallet} />
+                            )}
                         </li>
                     )
                 })}

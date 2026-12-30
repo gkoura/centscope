@@ -6,6 +6,10 @@ import { join } from "node:path"
 import test from "node:test"
 import { jwtVerify } from "jose"
 import { registerHooks } from "node:module"
+import {
+    bankPreview,
+    previewBanks,
+} from "../../src/lib/enable-banking/preview.ts"
 import { openGrant, accountKeys } from "../../src/lib/enable-banking/vault.ts"
 
 // Keep storage external to the consent module so re-importing the module
@@ -78,6 +82,7 @@ function balance(type, amount, currency = "EUR") {
         reference_date: "2026-12-28",
     }
 }
+const amounts = ({ available, booked }) => ({ available, booked })
 const sample = [balance("ITAV", "975.00"), balance("ITBD", "1000.00")]
 
 test("a €25 card hold reduces the available amount used for wallet checks", () => {
@@ -219,7 +224,12 @@ test("a missing account only expires the connection when the bank confirms the s
     assert.deepEqual(requests.at(-1), ["GET", "/sessions/" + id])
     assert.equal((await connectionSummary(user)).expired, false)
     provider.accountStatus = 200
-    assert.deepEqual(await readBankBalances(user, source), bankBalances(sample))
+    assert.deepEqual(
+        amounts(await readBankBalances(user, source)),
+        bankBalances(sample)
+    )
+    const now = Date.now()
+    t.mock.method(Date, "now", () => now + 15 * 60_000)
     provider.accountStatus = 403
     provider.sessionStatus = "REVOKED"
     await assert.rejects(readBankBalances(user, source), BankingError)
@@ -244,7 +254,7 @@ test("only the consenting user can read a current account revision", async (t) =
         null
     )
     assert.deepEqual(
-        await readBankBalances("balances", source),
+        amounts(await readBankBalances("balances", source)),
         bankBalances(sample)
     )
     await disconnectBank("balances")
@@ -359,6 +369,8 @@ async function setup(t, respond) {
     const dir = await mkdtemp(join(tmpdir(), "centscope-banking-"))
     const path = join(dir, "test.pem")
     const env = {
+        NODE_ENV: "test",
+        BANK_PREVIEW: "",
         BANK_CONNECTION_SECRET: "synthetic-vault-key-for-disposable-tests",
         ENABLE_BANKING_APP_ID: id,
         ENABLE_BANKING_PRIVATE_KEY_PATH: path,
@@ -468,7 +480,7 @@ test("only the configured verified banking admin can use either banking environm
     await setup(t, () => assert.fail("Unexpected bank request"))
     const admin = { id: "owner", emailVerified: true }
     assert.equal(canUseBank(null, admin), false)
-    for (const mode of ["live", "sandbox"]) {
+    for (const mode of ["live", "sandbox", "preview"]) {
         assert.equal(canUseBank(mode, admin), true)
         assert.equal(canUseBank(mode, { ...admin, id: "other" }), false)
         assert.equal(
@@ -477,7 +489,7 @@ test("only the configured verified banking admin can use either banking environm
         )
     }
     delete process.env.ENABLE_BANKING_PRODUCTION_OWNER_ID
-    for (const mode of ["live", "sandbox"])
+    for (const mode of ["live", "sandbox", "preview"])
         assert.equal(canUseBank(mode, admin), false)
 })
 
@@ -644,7 +656,7 @@ test("Revolut uses a separate balance-only consent, masks IBANs and revokes the 
     const source = { account: 0, revision }
     assert.equal(await readBankBalances(login, source, "sandbox"), null)
     assert.deepEqual(
-        await readBankBalances(login, source, "live"),
+        amounts(await readBankBalances(login, source, "live")),
         bankBalances(sample)
     )
     assert.equal(await disconnectBank(login, "live"), true)
@@ -969,4 +981,173 @@ test("concurrent Alpha Bank and Revolut flows keep account zero, consent, expiry
         (await api.readBankBalances(owner, r)).available.amount,
         "12.34"
     )
+})
+
+test("the bank preview is restricted to local development and can be turned off", async (t) => {
+    await setup(t, () => assert.fail("Unexpected bank request"))
+    const headers = new Headers({ host: "localhost:3000" })
+    process.env.BETTER_AUTH_URL = "http://localhost:3000"
+    process.env.NODE_ENV = "production"
+    assert.equal(bankMode(headers), "sandbox")
+    assert.throws(() => bankPreview("owner"))
+    process.env.NODE_ENV = "development"
+    assert.equal(bankMode(headers), "preview")
+    process.env.BANK_PREVIEW = "0"
+    assert.equal(bankMode(headers), "sandbox")
+    delete process.env.BANK_PREVIEW
+    delete process.env.ENABLE_BANKING_APP_ID
+    assert.equal(bankMode(headers), "preview")
+    assert.equal(bankMode(new Headers({ host: "localhost:3001" })), null)
+    process.env.VERCEL = "1"
+    assert.equal(bankMode(headers), null)
+})
+
+test("sample banks have isolated balances and temporary wallet links", async (t) => {
+    await setup(t, () => assert.fail("Unexpected bank request"))
+    process.env.NODE_ENV = "development"
+    const owner = scope("preview-owner", "preview")
+    const preview = bankPreview(owner.userId)
+    const wallet = () => api.walletConnection(owner, "checking")
+    const connections = await api.connectionSummaries(owner)
+    assert.equal(connections.length, 2)
+    const [first, second, third] = (await wallet()).accounts
+    assert.equal(
+        (await api.readBankBalances(owner, first)).available.amount,
+        "1248.35"
+    )
+    assert.equal(
+        (await api.readBankBalances(owner, second)).available.amount,
+        "5000.00"
+    )
+    assert.equal((await api.readBankBalances(owner, third)).booked, null)
+    assert.equal(
+        await api.readBankBalances(scope("other", "preview"), first),
+        null
+    )
+    assert.equal(
+        preview.link("checking", first.revision, first.account, "USD"),
+        false
+    )
+    assert.equal(
+        preview.link("checking", first.revision, first.account, "EUR"),
+        true
+    )
+    assert.ok(sameAccount((await wallet()).linked, first))
+    assert.ok(preview.connect(connections[0].institution, 1))
+    assert.equal(await api.readBankBalances(owner, first), null)
+    assert.ok((await wallet()).linked)
+    assert.ok(preview.disconnect((await wallet()).linked.revision))
+    assert.equal((await wallet()).linked, null)
+    assert.equal((await wallet()).accounts.length, 1)
+    assert.ok(preview.connect(previewBanks[2], 90))
+    assert.equal((await api.connectionSummaries(owner)).length, 2)
+    assert.equal(preview.connect("unknown", 1), false)
+})
+
+test("linked balances share a 15-minute encrypted reading across reloads, including mismatches", async (t) => {
+    const user = "reading"
+    const { params, requests, provider } = await mockConsent(t, user)
+    assert.equal(await finishConsent(user, params), "connected")
+    const { revision } = await connectionSummary(user)
+    const source = { revision, account: 0 }
+    let now = Date.now()
+    t.mock.method(Date, "now", () => now)
+    const calls = () =>
+        requests.filter(([, path]) => path.endsWith("/balances")).length
+    const [first, concurrent] = await Promise.all([
+        readBankBalances(user, source),
+        readBankBalances(user, source),
+    ])
+    assert.equal(calls(), 1)
+    assert.deepEqual(first, concurrent)
+    assert.equal(first.readAt, now)
+    assert.equal(first.validUntil, now + 900000)
+    assert.equal(
+        compareWalletBalance("925.00", first.available.amount).difference,
+        "50.00"
+    )
+    const row = rows.get(JSON.stringify([user, "sandbox", "Mock ASPSP"]))
+    assert.doesNotMatch(JSON.stringify(row), /975\.00|1000\.00|readAt/)
+    const restarted =
+        await import("../../src/lib/enable-banking/consent.ts?after-reading")
+    now += 899999
+    const second = await restarted.readBankBalances(scope(user), source)
+    assert.deepEqual(second, first)
+    assert.equal(
+        compareWalletBalance("975.00", second.available.amount).direction,
+        "matched"
+    )
+    assert.equal(calls(), 1)
+    now++
+    const third = await readBankBalances(user, source)
+    assert.equal(third.readAt, now)
+    assert.equal(calls(), 2)
+    now += 900000
+    provider.accountStatus = 502
+    await assert.rejects(readBankBalances(user, source), BankingError)
+    assert.equal(calls(), 3)
+    provider.accountStatus = 200
+    assert.equal((await readBankBalances(user, source)).readAt, now)
+    assert.equal(calls(), 4)
+})
+
+test("simultaneous account reads keep both snapshots, while expiry and renewal discard them", async (t) => {
+    const user = "parallel-readings"
+    const { params, requests } = await mockConsent(t, user, {
+        accounts: [{ uid: id }, { uid: id }],
+    })
+    await finishConsent(user, params)
+    const { revision, expires } = await connectionSummary(user)
+    const sources = [0, 1].map((account) => ({ revision, account }))
+    const read = () =>
+        Promise.all(sources.map((source) => readBankBalances(user, source)))
+    let now = expires - 30000
+    t.mock.method(Date, "now", () => now)
+    const initial = await read()
+    assert.equal(initial[0].validUntil, expires)
+    now += 1000
+    assert.deepEqual(await read(), initial)
+    assert.equal(
+        requests.filter(([, path]) => path.endsWith("/balances")).length,
+        2
+    )
+    now = expires
+    assert.deepEqual(await read(), [null, null])
+})
+
+test("sample balances reuse readings until exactly fifteen minutes and reconnect resets them", async (t) => {
+    await setup(t, () => assert.fail("Unexpected bank request"))
+    process.env.NODE_ENV = "development"
+    const owner = scope("timed-preview", "preview")
+    let now = Date.now()
+    t.mock.method(Date, "now", () => now)
+    const [first] = await api.connectionSummaries(owner)
+    const source = { revision: first.revision, account: 0 }
+    const initial = await api.readBankBalances(owner, source)
+    now += 899999
+    assert.deepEqual(await api.readBankBalances(owner, source), initial)
+    now++
+    assert.equal((await api.readBankBalances(owner, source)).readAt, now)
+    bankPreview(owner.userId).connect(first.institution, 90)
+    assert.equal(await api.readBankBalances(owner, source), null)
+})
+
+test("hot reload keeps existing sample links but replaces the old untimed balance reader", async (t) => {
+    await setup(t, () => assert.fail("Unexpected bank request"))
+    process.env.NODE_ENV = "development"
+    const owner = scope("before-hot-reload", "preview")
+    const preview = bankPreview(owner.userId)
+    const [bank] = preview.summaries()
+    const source = { revision: bank.revision, account: 0 }
+    assert.ok(preview.link("wallet", source.revision, source.account, "EUR"))
+    // Simulate the object retained in the development server before timestamps.
+    preview.balances = () => bankBalances(sample)
+    const reload =
+        await import("../../src/lib/enable-banking/preview.ts?hot-reload")
+    const wallet = await api.walletConnection(owner, "wallet")
+    assert.deepEqual(wallet.linked, source)
+    const reading = await api.readBankBalances(owner, wallet.linked)
+    assert.equal(reading.validUntil - reading.readAt, 15 * 60_000)
+    assert.equal(reading.available.amount, "1248.35")
+    assert.deepEqual(reload.readPreviewBalances(owner.userId, source), reading)
 })

@@ -1,35 +1,19 @@
 "use client"
 
 import { useLayoutEffect, useRef, useState } from "react"
-import { Check, Pencil, RefreshCw, X } from "lucide-react"
-import Link from "next/link"
+import { ChevronDown, Pencil, RefreshCw, X } from "lucide-react"
+import { finishWalletCheck } from "@/app/dashboard/accounts/[id]/wallets/check-actions"
 import {
-    finishWalletCheck,
-    updateBankLink,
-} from "@/app/dashboard/accounts/[id]/wallets/check-actions"
-import {
-    sameAccount,
-    type BankSource,
-    type WalletBankSummary,
-} from "@/lib/enable-banking/balances"
-import {
-    loadBankBalances,
-    loadWalletConnection,
-} from "@/lib/enable-banking/client"
-import {
-    compareWalletBalance,
-    formatWalletDifference,
-    formatWalletMoney,
-} from "@/lib/wallet-input"
+    Popover,
+    PopoverContent,
+    PopoverTitle,
+    PopoverTrigger,
+} from "@/components/ui/popover"
+import { WalletBankOptions } from "./wallet-bank-options"
+import { compareWalletBalance, formatWalletMoney } from "@/lib/wallet-input"
 import { LastWalletCheck, type CheckWallet } from "./wallet-check-controls"
+import { Difference, useWalletComparison } from "./wallet-difference"
 import { useWorkspaceScope } from "./workspace-cache-provider"
-
-type Preview =
-    | { kind: "loading" }
-    | { kind: "choose"; connection: WalletBankSummary }
-    | { kind: "error"; message: string }
-    | { kind: "manual"; amount: string; connect?: string; stale?: boolean }
-    | { kind: "bank"; amount: string; source: BankSource; label: string }
 
 const iconButton =
     "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-current/15 focus-visible:outline-2 disabled:cursor-wait"
@@ -49,178 +33,83 @@ export function OverviewWalletBalance({
 }) {
     const { userId } = useWorkspaceScope()
     const { id, currency, type, balance, name } = wallet
-    const bankCheck = bankingEnabled && type === "BANK"
-    const [preview, setPreview] = useState<Preview | null>(null)
-    const [saving, setSaving] = useState(false)
-    const request = useRef<AbortController | null>(null)
+    const bank = useWalletComparison(wallet, bankingEnabled && type === "BANK")
+    const { connection, reading, comparison } = bank
+    const bankCheck = bankingEnabled && type === "BANK" && connection !== false
+    const linked = connection && connection.linked
+    const [manual, setManual] = useState<string | null>(null)
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState("")
+    const [open, setOpen] = useState(false)
+    const [linkPending, setLinkPending] = useState(false)
     const trigger = useRef<HTMLButtonElement>(null)
-    const loading = preview?.kind === "loading"
-    const amount = preview && "amount" in preview ? preview.amount : ""
-    const stale = preview?.kind === "manual" && preview.stale
-    const comparison = stale ? null : compareWalletBalance(balance, amount)
-    const matched = comparison?.direction === "matched"
+    const entered =
+        manual !== null ? compareWalletBalance(balance, manual) : null
 
-    function clear() {
-        request.current?.abort()
-        setPreview(null)
-    }
-
-    // Next can keep the overview mounted while navigating. Never restore an
-    // old bank difference on return, or let a late response reopen it.
     useLayoutEffect(() => {
-        function hide() {
-            if (document.hidden) clear()
+        function clear() {
+            if (document.hidden) {
+                setManual(null)
+                setError("")
+            }
         }
-        document.addEventListener("visibilitychange", hide)
-        window.addEventListener("pagehide", clear)
+        document.addEventListener("visibilitychange", clear)
         return () => {
-            document.removeEventListener("visibilitychange", hide)
-            window.removeEventListener("pagehide", clear)
-            clear()
+            document.removeEventListener("visibilitychange", clear)
+            setManual(null)
+            setError("")
         }
     }, [userId])
 
-    async function read(
-        signal: AbortSignal,
-        selection?: BankSource
-    ): Promise<Preview> {
-        const connection = await loadWalletConnection(userId, id, signal)
-        if (!connection || connection.expired)
-            return {
-                kind: "manual",
-                amount: "",
-                connect:
-                    connection === null
-                        ? "Connect bank"
-                        : connection?.expired
-                          ? "Reconnect bank"
-                          : undefined,
-            }
-        const selected = connection.accounts.find((item) =>
-            sameAccount(item, selection ?? connection.linked)
-        )
-        if (
-            !selected ||
-            (selected.currency && selected.currency !== currency)
-        ) {
-            if (
-                !connection.accounts.some(
-                    (item) => !item.currency || item.currency === currency
-                )
-            )
-                return {
-                    kind: "error",
-                    message: `No connected account in ${currency}.`,
-                }
-            return { kind: "choose", connection }
-        }
-        const { account, revision, label } = selected
-        const source = { account, revision }
-        const result = await loadBankBalances(userId, source, signal)
-        if (!result)
-            return {
-                kind: "error",
-                message: "Bank unavailable. Retry or check Settings.",
-            }
-        if (!result.available || result.available.currency !== currency)
-            return {
-                kind: "error",
-                message: `No available ${currency} balance. Try again or check Settings.`,
-            }
-        if (selection) {
-            signal.throwIfAborted()
-            const saved = await updateBankLink(
-                accountId,
-                id,
-                userId,
-                revision,
-                selection.account
-            )
-            if (!saved)
-                return {
-                    kind: "error",
-                    message: "Couldn’t link this account. Try again.",
-                }
-        }
-        return {
-            kind: "bank",
-            source,
-            amount: result.available.amount,
-            label,
-        }
-    }
-
-    async function compare(selection?: BankSource) {
-        request.current?.abort()
-        const controller = new AbortController()
-        request.current = controller
-        if (!bankCheck) {
-            setPreview({ kind: "manual", amount: "" })
-            // Open the keypad during the tap while the ledger refreshes.
-            try {
-                await refresh()
-            } catch {
-                if (!controller.signal.aborted)
-                    setPreview((current) =>
-                        current?.kind === "manual"
-                            ? { ...current, stale: true }
-                            : current
-                    )
-            }
-            return
-        }
-        setPreview({ kind: "loading" })
+    async function refreshBalances() {
+        setError("")
         try {
-            const [next] = await Promise.all([
-                read(controller.signal, selection),
+            await Promise.all([
+                bank.refetch({ cancelRefetch: false }),
                 refresh(),
             ])
-            if (!controller.signal.aborted) setPreview(next)
         } catch {
-            if (!controller.signal.aborted) {
-                controller.abort()
-                setPreview({
-                    kind: "error",
-                    message: "Couldn’t refresh balances. Try again.",
-                })
-            }
+            setError("Couldn’t refresh the wallet. Try again.")
         }
     }
 
-    async function save() {
-        if (!matched || !comparison || !preview) return
-        setSaving(true)
+    function startManual() {
+        setOpen(false)
+        setError("")
+        setManual("")
+        void refresh().catch(() =>
+            setError("Couldn’t refresh the wallet. Try again.")
+        )
+    }
+
+    async function saveManual() {
+        if (entered?.direction !== "matched") return
+        setBusy(true)
+        setError("")
         try {
             const result = await finishWalletCheck(
                 accountId,
                 id,
                 userId,
                 currency,
-                comparison.amount,
-                preview.kind === "bank" ? preview.source : undefined
+                entered.amount
             )
             if (result === "saved") {
-                clear()
+                setManual(null)
                 trigger.current?.focus()
                 return
             }
+            await refresh()
+            setError("The wallet changed. Check the amount again.")
         } catch {
-            // A saved check requires a fresh, server-verified match.
+            setError("Couldn’t save the check. Try again.")
         } finally {
-            setSaving(false)
+            setBusy(false)
         }
-        setPreview((current) =>
-            current === preview
-                ? {
-                      kind: "error",
-                      message: "Match not confirmed. Refresh to compare again.",
-                  }
-                : current
-        )
     }
 
     const title = bankCheck
-        ? `Compare ${name} with CentScope`
+        ? `Refresh ${name} comparison`
         : `Enter ${name} balance manually`
     return (
         <>
@@ -233,15 +122,15 @@ export function OverviewWalletBalance({
                     ref={trigger}
                     title={title}
                     aria-label={title}
-                    disabled={loading || saving}
+                    disabled={bank.loading || busy || linkPending}
                     className={iconButton + " bg-current/10"}
-                    onClick={() => void compare()}
+                    onClick={bankCheck ? refreshBalances : startManual}
                 >
                     {bankCheck ? (
                         <RefreshCw
                             aria-hidden
                             className={
-                                loading
+                                bank.loading
                                     ? "size-4 motion-safe:animate-spin"
                                     : "size-4"
                             }
@@ -253,116 +142,130 @@ export function OverviewWalletBalance({
             </dd>
             <dd className="col-span-full min-w-0 text-xs">
                 <div className="flex flex-col items-start text-left">
-                    <div className="w-full">
-                        {preview && (
-                            <div className="flex min-h-8 items-center justify-between gap-1">
-                                <div
-                                    role="status"
-                                    className="min-w-0 flex-1 wrap-anywhere"
+                    {bankCheck && (
+                        <Popover
+                            open={open}
+                            onOpenChange={(next, event) => {
+                                if (linkPending) event.cancel()
+                                else setOpen(next)
+                            }}
+                        >
+                            <PopoverTrigger
+                                disabled={busy}
+                                className="group/comparison inline-flex min-h-9 max-w-full cursor-pointer flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+                            >
+                                <span className="sr-only">
+                                    {name} bank options,{" "}
+                                </span>
+                                <span
+                                    aria-live="polite"
+                                    className="inline-flex min-w-0 items-center"
                                 >
-                                    {loading && "Comparing…"}
-                                    {preview.kind === "error" &&
-                                        preview.message}
-                                    {preview.kind === "choose" &&
-                                        "Link an account to compare"}
-                                    {preview.kind === "manual" &&
-                                        !comparison &&
-                                        (stale
-                                            ? "Couldn’t refresh the wallet. Try again."
-                                            : amount
-                                              ? "Enter a valid amount"
-                                              : "Enter actual balance")}
-                                    {comparison && (
-                                        <span
-                                            className="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg bg-current/10 px-2 py-1 font-medium tabular-nums"
-                                            title={
-                                                preview.kind === "bank"
-                                                    ? preview.label +
-                                                      " available minus CentScope"
-                                                    : "Actual balance minus CentScope"
+                                    {comparison && connection ? (
+                                        <Difference
+                                            comparison={comparison}
+                                            currency={currency}
+                                            source={
+                                                connection.mode === "preview"
+                                                    ? "Sample"
+                                                    : "Bank"
                                             }
-                                        >
-                                            {matched && (
-                                                <Check
-                                                    className="size-3.5"
-                                                    aria-hidden
-                                                />
-                                            )}
-                                            {matched
-                                                ? "Matched"
-                                                : preview.kind === "bank"
-                                                  ? "Bank"
-                                                  : "Actual"}
-                                            <strong>
-                                                {formatWalletDifference(
-                                                    comparison,
-                                                    currency
-                                                )}
-                                            </strong>
+                                        />
+                                    ) : (
+                                        <span className="rounded-full bg-current/10 px-2.5 py-1 font-medium">
+                                            {bank.loading
+                                                ? "Checking…"
+                                                : bank.isError || linked
+                                                  ? "Bank unavailable"
+                                                  : connection?.linkRevision ||
+                                                      connection?.expired
+                                                    ? "Reconnect bank"
+                                                    : connection
+                                                      ? "Link account"
+                                                      : "Connect bank"}
                                         </span>
                                     )}
-                                </div>
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                    {reading && (
+                                        <time
+                                            dateTime={new Date(
+                                                reading.readAt
+                                            ).toISOString()}
+                                            className="opacity-80"
+                                        >
+                                            <span className="sr-only">
+                                                Bank read at{" "}
+                                            </span>
+                                            {new Date(
+                                                reading.readAt
+                                            ).toLocaleTimeString(undefined, {
+                                                timeStyle: "short",
+                                            })}
+                                        </time>
+                                    )}
+                                    <ChevronDown
+                                        aria-hidden
+                                        className="size-3.5 group-aria-expanded/comparison:rotate-180 motion-safe:transition-transform"
+                                    />
+                                </span>
+                            </PopoverTrigger>
+                            <PopoverContent
+                                align="start"
+                                sideOffset={6}
+                                finalFocus={manual === null}
+                                className="max-h-(--available-height) w-80 max-w-[calc(100vw-2rem)] gap-1 overflow-y-auto overscroll-contain rounded-2xl p-2 shadow-lg motion-reduce:animate-none"
+                            >
+                                <PopoverTitle className="sr-only">
+                                    {name} bank options
+                                </PopoverTitle>
+                                <WalletBankOptions
+                                    accountId={accountId}
+                                    wallet={wallet}
+                                    bank={bank}
+                                    busy={linkPending}
+                                    onPending={setLinkPending}
+                                    onSaved={() => setOpen(false)}
+                                    onManual={startManual}
+                                />
+                                {wallet.lastCheck && (
+                                    <div className="px-2.5 pb-1 text-xs text-muted-foreground">
+                                        <LastWalletCheck wallet={wallet} />
+                                    </div>
+                                )}
+                            </PopoverContent>
+                        </Popover>
+                    )}
+                    {manual !== null && (
+                        <>
+                            <div className="flex w-full items-center justify-between gap-1">
+                                <span role="status">
+                                    {entered ? (
+                                        <Difference
+                                            comparison={entered}
+                                            currency={currency}
+                                            source="Actual"
+                                        />
+                                    ) : manual ? (
+                                        "Enter a valid amount"
+                                    ) : (
+                                        "Enter actual balance"
+                                    )}
+                                </span>
                                 <button
                                     className={iconButton}
                                     type="button"
-                                    aria-label={`Dismiss comparison for ${name}`}
-                                    disabled={saving}
+                                    aria-label={`Dismiss manual check for ${name}`}
+                                    disabled={busy}
                                     onClick={() => {
-                                        clear()
+                                        setManual(null)
+                                        setError("")
                                         trigger.current?.focus()
                                     }}
                                 >
                                     <X className="size-4" aria-hidden />
                                 </button>
                             </div>
-                        )}
-                    </div>
-                    {preview?.kind === "choose" &&
-                        preview.connection.accounts.map(
-                            ({
-                                label,
-                                account,
-                                revision,
-                                currency: bankCurrency,
-                            }) => {
-                                if (bankCurrency && bankCurrency !== currency)
-                                    return null
-                                return (
-                                    <button
-                                        type="button"
-                                        className={action}
-                                        key={revision + ":" + account}
-                                        onClick={() =>
-                                            void compare({ account, revision })
-                                        }
-                                    >
-                                        Link {label}
-                                    </button>
-                                )
-                            }
-                        )}
-                    {(preview?.kind === "choose" ||
-                        preview?.kind === "error") && (
-                        <button
-                            className={action}
-                            type="button"
-                            onClick={() =>
-                                setPreview({ kind: "manual", amount: "" })
-                            }
-                        >
-                            Enter manually
-                        </button>
-                    )}
-                    {preview?.kind === "manual" && (
-                        <>
-                            {preview.connect && (
-                                <Link
-                                    className={action}
-                                    href="/settings/security#connected-banks"
-                                >
-                                    {preview.connect}
-                                </Link>
-                            )}
                             <input
                                 type="text"
                                 inputMode="decimal"
@@ -371,28 +274,26 @@ export function OverviewWalletBalance({
                                 className="my-1 h-9 w-full max-w-48 min-w-0 rounded-md border border-current/50 px-2 text-base tabular-nums"
                                 aria-label={`Actual ${name} balance in ${currency}`}
                                 placeholder={`0.00 ${currency}`}
-                                value={amount}
-                                disabled={saving}
+                                value={manual}
+                                disabled={busy}
                                 onChange={(event) =>
-                                    setPreview({
-                                        ...preview,
-                                        amount: event.target.value,
-                                    })
+                                    setManual(event.target.value)
                                 }
                             />
+                            {entered?.direction === "matched" && (
+                                <button
+                                    type="button"
+                                    className={action}
+                                    onClick={saveManual}
+                                    disabled={busy}
+                                >
+                                    {busy ? "Saving…" : "Save match"}
+                                </button>
+                            )}
                         </>
                     )}
-                    {matched && (
-                        <button
-                            type="button"
-                            className={action}
-                            onClick={save}
-                            disabled={saving}
-                        >
-                            {saving ? "Saving…" : "Save match"}
-                        </button>
-                    )}
-                    <LastWalletCheck wallet={wallet} />
+                    {error && <p role="alert">{error}</p>}
+                    {!bankCheck && <LastWalletCheck wallet={wallet} />}
                 </div>
             </dd>
         </>

@@ -1,8 +1,12 @@
 import { createHmac, hkdfSync } from "node:crypto"
 import { CompactEncrypt, compactDecrypt } from "jose"
 import { banks, type BankMode, type exchangeCode } from "./provider.ts"
+import type { BankReading } from "./balances.ts"
 
-type Grant = Awaited<ReturnType<typeof exchangeCode>>
+// Older grants have no readings. A new consent always starts empty.
+type Grant = Awaited<ReturnType<typeof exchangeCode>> & {
+    readings?: Record<number, BankReading>
+}
 type Scope = { userId: string; mode: BankMode; institution: string }
 
 // Derive independent keys for each user, application and purpose. No bank

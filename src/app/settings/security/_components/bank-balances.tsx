@@ -104,9 +104,15 @@ export function BankBalances({
                                 )}
                             </dl>
                             <p className="mt-2 text-xs text-muted-foreground">
+                                Read at{" "}
+                                {new Date(balances.readAt).toLocaleTimeString(
+                                    undefined,
+                                    { timeStyle: "short" }
+                                )}
+                                .{" "}
                                 {balances.available
-                                    ? "Wallet checks use the available balance."
-                                    : "Enter your available balance manually in the wallet check."}
+                                    ? "Wallets use this available balance for 15 minutes."
+                                    : "Enter your available balance manually on Overview."}
                                 {balances.available?.date &&
                                     ` Bank date ${balances.available.date}.`}
                             </p>

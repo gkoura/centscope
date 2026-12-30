@@ -44,6 +44,7 @@ export function CachedWallets({
     )
     const content = wallets.length ? (
         <WalletCards
+            bankingEnabled={reference.data.bankingEnabled}
             financialAccountId={account.id}
             wallets={wallets}
             today={today}

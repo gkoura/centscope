@@ -9,7 +9,9 @@ const fixtures =
 export const state = {writes:[]}
 export const headers = async () => new Headers()
 export const requireVerifiedSession = async () => ({user:{id:"user"},session:{id:"login"}})
-export const bankMode = () => "live"
+export const bankMode = () => state.mode ?? "live"
+export const accessibleAccount = () => ({})
+export const bankPreview = () => ({link: () => true})
 export const canUseBank = () => state.bankingEnabled !== false
 export const readBankBalances = async scope => scope.userId === "user" ? state.bank : null
 export const resolveAccount = async (scope,source) => source.account===0 ? {institution:"Revolut",accountKey:"opaque",currency:state.currency} : null
@@ -138,4 +140,23 @@ test("links require the current user, authorized bank wallet, matching currency 
     })
     assert.equal(await link("user", "current", null), true)
     assert.equal(state.link, null)
+})
+
+test("a sample bank match cannot write a wallet check", async (t) => {
+    state.writes.length = 0
+    state.mode = "preview"
+    t.after(() => {
+        delete state.mode
+    })
+    state.type = "BANK"
+    state.posted = "12.00"
+    state.bank = { available: { currency: "EUR", amount: "12.00" } }
+    assert.equal(
+        await finishWalletCheck("account", "wallet", "user", "EUR", "12.00", {
+            account: 0,
+            revision: "current",
+        }),
+        "bank-unavailable"
+    )
+    assert.equal(state.writes.length, 0)
 })

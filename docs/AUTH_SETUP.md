@@ -59,12 +59,26 @@ the notices again before expanding access or changing data retention.
 ## Banking access
 
 Only the verified CentScope user whose ID matches the server-side
-`ENABLE_BANKING_PRODUCTION_OWNER_ID` can see or use bank connections, in both
-the sandbox and live modes. Use the user's ID from the target database.
+`ENABLE_BANKING_PRODUCTION_OWNER_ID` can see or use bank connections in preview,
+sandbox and live modes. Use the user's ID from the target database.
 The ID is the same across devices signed into that account. The same email
 in a separate database may have a different ID. No configured ID means
 manual balance checks for everyone. Owning a wallet or sharing a financial
 account never grants bank access.
+
+## Local bank UI preview
+
+Run `npm run dev` with `BETTER_AUTH_URL=http://localhost:3000` and sign in as
+the configured owner. [Connected banks](http://localhost:3000/settings/security#connected-banks)
+starts with Aegean Bank and Olive Bank, three sample EUR accounts and
+a third bank under **Add bank**. View balances, reconnect or disconnect,
+then try a bank wallet in Overview or Transactions. The server keeps preview
+connections and wallet links in memory until restart. This preview makes no
+provider requests and cannot save checks from sample balances. Manual checks
+and other app changes still use the configured database.
+
+Use `BANK_PREVIEW=0 npm run dev` for the provider sandbox. The preview does
+not apply to local HTTPS, production builds or Vercel.
 
 ## Enable Banking sandbox
 
@@ -97,7 +111,7 @@ and does not open a consent flow, call the callback or access bank accounts.
    [Mock ASPSP](https://enablebanking.com/cp/mock-aspsp). Keep real data out
    of this environment.
 2. With `BETTER_AUTH_URL=http://localhost:3000` and the callback above, run
-   `pnpm dev`, sign in with a verified email, then open
+   `BANK_PREVIEW=0 pnpm dev`, sign in with a verified email, then open
    [Settings](http://localhost:3000/settings/security#mock-bank).
 3. Choose **Connect bank** and approve the test account in the same
    browser within ten minutes. Choose one day or up to 90 days of read-only
@@ -121,31 +135,27 @@ keys per user, application, institution and purpose from `BANK_CONNECTION_SECRET
 secret stable across restarts. Disconnect before changing that secret or the
 application ID, since old grants cannot be decrypted with a new key.
 
-In Overview, tap the refresh button for a bank check or the pencil for manual entry. If prompted, link
-the matching bank account once. The result is the available balance minus
+In Overview, choose **Link account** on a bank wallet and select the matching
+account. You can also use **Manage wallets → Link bank** or **Manage link**
+on the wallet card. Linked wallets automatically show the available balance minus
 CentScope’s posted balance. A positive amount means the bank has more.
-For cash, enter the counted amount inline. The comparison disappears when
-you leave the page. Only **Save match** updates Last checked on this screen.
+Expand the comparison to see the account, switch it, unlink it or enter an
+amount manually. Expanding **Wallets & details** in Transactions shows just
+the difference. An automatic comparison never records a successful manual check.
+Use the pencil for cash and **Save match** to record a verified manual match.
 
-For a detailed check in Transactions, select an account and choose **Link to this wallet**.
-The next check loads its available balance automatically. Use **Enter manually**
-for a single manual check, **Change linked account** after selecting another
-account, or **Unlink wallet** to stop automatic reads. Links are private even on
-shared accounts. Reconnection restores only unique matching provider identities
-and currencies. Otherwise select the account again. An expired grant stops
-working immediately and its encrypted data is cleared on next access.
+The latest bank reading is encrypted with the private connection per account.
+Overview, the expanded wallet list and Settings reuse it for at most 15 minutes,
+including across reloads. Refresh checks the current link and ledger without
+forcing another provider call during that window. The displayed time is the
+bank read time. Changes to posted transactions update the difference immediately.
+Only the available amount (ITAV) in the wallet currency can be compared.
+Booked balances are for reference in Settings. Pending holds can cause differences.
 
-**View balances** in Settings reads the selected test account on demand.
-In Transactions, choose **Check balance** and **Use Test account 1** to compare
-against the available amount (`ITAV`). Booked balances appear in Settings for
-reference only. A missing, invalid, ambiguous or wrong-currency available balance
-requires choosing another account or manually entering the available amount.
-Banks may deduct pending holds before those purchases are posted in CentScope.
-
-**Finish check** and **Save match** read the bank again for connected checks and compare the available amount to the
-posted ledger before saving a private match. Finishing a sandbox check updates
-the selected wallet’s real Last checked time. Use a test wallet or cancel the
-comparison to leave the timestamp unchanged. Cash checks remain manual.
+Links are private even on shared accounts. Renewal clears old readings and
+restores links only for unique matching provider identities and currencies.
+An expired grant stops working immediately and its encrypted data is cleared
+on next access.
 
 ## Local banks in Greece
 
@@ -180,10 +190,9 @@ Local live banking uses HTTPS on port 3443. Keep the sandbox settings separate. 
    within ten minutes. Choose one day or up to 90 days. The provider can
    shorten the request. Settings shows the actual expiry in Athens time.
    The app checks the institution and scope. It never requests payments or transaction history.
-5. Use **View balances** or select the masked account during a bank wallet
-   check. The same available balance comparison and final recheck apply.
-   Linking the account is optional. A successful check writes
-   the private match to the configured CentScope database.
+5. Use **View balances** in Settings or **Link bank** on an Overview wallet
+   card. Linked wallets automatically compare the available amount with the
+   posted ledger using the 15-minute refresh policy above.
 6. Use the selected bank’s **Reconnect** button to renew access or **Disconnect** to
    end the Enable Banking session and remove its wallet links. If the session is lost, review permissions
    with the bank or [Enable Banking](https://enablebanking.com/data-sharing-consents/).

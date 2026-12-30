@@ -79,13 +79,18 @@ export default function PrivacyPage() {
                             <p>
                                 Linking a wallet saves a private account
                                 reference that can match the same bank account
-                                when you reconnect. Linked checks read the
-                                available balance when started and again when
-                                you finish. Unlinking removes the reference.
-                                Disconnecting or deleting your profile removes
-                                the connection and links. Only the latest
-                                successful match, currency and time are saved as
-                                a private wallet check in the database.
+                                when you reconnect. Overview and expanded
+                                transaction wallets automatically compare linked
+                                balances. CentScope encrypts the latest
+                                available and booked balances and the time of
+                                the reading with the connection. Readings are
+                                reused for up to 15 minutes and replaced on the
+                                next successful refresh. Unlinking removes the
+                                reference. Disconnecting or deleting your
+                                profile removes the connection and links. Only
+                                the latest successful match, currency and time
+                                are saved as a private wallet check in the
+                                database.
                             </p>
                             <p>
                                 Use Disconnect for the selected bank in Settings
